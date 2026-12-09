@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# The whole check in ONE container, for a Zephyrex Forgejo runner (rootless podman, a fresh container per job, no
-# service containers or container DNS). Runs as root inside the official ERPNext image the workflow pins:
-#   1. lint: ruff format and ruff check (pyproject.toml's settings), and every recorded Square exchange validated
-#      against Square's OpenAPI document (tools.validate_fixtures);
-#   2. bench: MariaDB and Redis inside the container, frappe and erpnext at prod-frappe's commits (NetBox SI 188's
-#      instance extensions), payments at prod's commit, this checkout installed on a fresh site, and the app's
-#      tests run with JUnit output.
-# Exits non-zero unless tests ran and every `def test_…` in the tree is in the JUnit report.
+# The whole gate in ONE throwaway container: the Forgejo workflow runs it on every push and pull request
+# (.forgejo/workflows/ci.yml), and tools/runner-ci.sh runs the same script in a podman container on a build runner
+# while iterating. Runs as root inside the official ERPNext image the workflow pins. Steps, each stopping the gate:
+#   1. lint: ruff format --check and ruff check (pyproject.toml's settings), and every recorded Square request,
+#      response and event validated against Square's OpenAPI document (tools.validate_fixtures);
+#   2. services: MariaDB and Redis inside the container (the runners have no service containers);
+#   3. apps: frappe and erpnext at prod's commits, payments at prod's commit, this checkout;
+#   4. install: a fresh site with erpnext, payments and this app;
+#   5. migrate: twice, and the second run must change nothing (the app's doctypes stay as they are);
+#   6. tests: every unit and integration test, with branch coverage of the app's code. The gate fails unless tests
+#      ran, every `def test_…` in the tree is in the JUnit report, and coverage is 100% (a line may be excluded
+#      only with `# pragma: no cover` and the reason beside it);
+#   7. uninstall: the app comes off the site and leaves none of its doctypes behind (it adds no custom fields).
+# Square is replaced by recorded exchanges throughout; nothing calls Square. Shape from frappe-payment-moneris's
+# tools/ci.sh (21ffcbc, after frappe-new-home-warranty 8f40462), for the Frappe App Testing Standard.
 #
 # usage (in the job container, from the checkout): bash tools/ci.sh
 {
@@ -16,13 +23,19 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP=payment_square
+MODULE="Payment Square"
 BENCH_DIR=/home/frappe/frappe-bench
 SITE=square.test
 DB_ROOT_PASSWORD=ci-root
 JUNIT="$BENCH_DIR/sites/$APP-junit.xml"
 LOG="$BENCH_DIR/$APP-tests.log"
 RUFF_VERSION=0.17.4
+COVERAGE_SPEC="coverage>=7.10,<8"  # 7.10 is the first release that measures Python 3.14
 DB_WAIT_SECONDS=60
+# The Forgejo job has its own network; a build runner shares the host's, so runner-ci.sh moves these into the
+# runner job's granted port block.
+DB_PORT="${DB_PORT:-3306}"
+REDIS_PORT="${REDIS_PORT:-6379}"
 
 # prod-frappe's pins, read from NetBox SI 188's instance extensions (frappe ext 269, erpnext ext 270, payments
 # ext 272) on 2026-12-08. Move these with prod: a bench green on other commits is not deploy proof.
@@ -33,6 +46,7 @@ ERPNEXT_VERSION=16.62.0
 PAYMENTS_REF=cca07d9f9392e2ea0e521c5975151db9e4b6c321
 
 as_frappe() { su frappe -s /bin/bash -c "cd $BENCH_DIR && $*"; }
+step() { echo "== $1 $(date -u +%T)"; }
 
 # The image's copy of an app, if it isn't the release prod runs, is replaced wholesale (never copied over: files
 # only the newer release has would stay behind and be imported).
@@ -50,58 +64,96 @@ pin_app() {
 	git -C "$BENCH_DIR/apps/$name" checkout --quiet FETCH_HEAD
 }
 
-echo "== lint $(date -u +%T)"
+# One value from the site's database, printed alone.
+site_value() { as_frappe "bench --site $SITE execute $1 --kwargs \"$2\"" | tail -1; }
+
+step lint
 python3 -m venv /tmp/lint
 /tmp/lint/bin/pip install --quiet "ruff==$RUFF_VERSION"
 (cd "$ROOT" && /tmp/lint/bin/ruff format --check . && /tmp/lint/bin/ruff check .)
-# Not -I: since Python 3.11 it implies -P, which leaves the checkout off sys.path, so tools.* would not import.
-(cd "$ROOT" && python3 -m tools.validate_fixtures)
+# -m from the checkout, not -I: -I implies -P (Python 3.11+), which drops the checkout from sys.path.
+(cd "$ROOT" && /tmp/lint/bin/python -m tools.validate_fixtures)
 
-echo "== services $(date -u +%T)"
+step services
 # The runners have no IPv6 egress, and Debian's mirrors answer AAAA first.
 echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99force-ipv4
 apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends mariadb-server redis-server >/dev/null
 mkdir -p /run/mysqld && chown mysql:mysql /run/mysqld
-cat > /etc/mysql/conf.d/frappe.cnf <<'CNF'
+cat > /etc/mysql/conf.d/frappe.cnf <<CNF
 [mysqld]
+port = $DB_PORT
+bind-address = 127.0.0.1
 character-set-server = utf8mb4
 collation-server = utf8mb4_unicode_ci
 skip-character-set-client-handshake
 CNF
 mysqld_safe >/dev/null 2>&1 &
-redis-server --daemonize yes >/dev/null
+# Redis writes its snapshot in its working directory, so it starts in a writable one (Bench Gotchas).
+(cd /tmp && redis-server --port "$REDIS_PORT" --bind 127.0.0.1 --save "" --daemonize yes >/dev/null)
 # mariadb-admin retries the connection itself until the server answers.
 mariadb-admin --wait="$DB_WAIT_SECONDS" --connect-timeout=2 --silent ping
 mariadb -e "ALTER USER 'root'@'localhost' IDENTIFIED VIA mysql_native_password USING PASSWORD('$DB_ROOT_PASSWORD') OR unix_socket; FLUSH PRIVILEGES;"
 
-echo "== apps $(date -u +%T)"
+step apps
 pin_app frappe "$FRAPPE_REF" "$FRAPPE_VERSION"
 pin_app erpnext "$ERPNEXT_REF" "$ERPNEXT_VERSION"
 git clone --quiet https://github.com/frappe/payments "$BENCH_DIR/apps/payments"
 git -C "$BENCH_DIR/apps/payments" checkout --quiet "$PAYMENTS_REF"
 mkdir -p "$BENCH_DIR/apps/$APP"
-tar -C "$ROOT" --exclude=.git --exclude=.cache -cf - . | tar -C "$BENCH_DIR/apps/$APP" -xf -
+tar -C "$ROOT" --exclude=.git --exclude=.cache --exclude=.ruff_cache -cf - . | tar -C "$BENCH_DIR/apps/$APP" -xf -
 # The frappe user's group is named differently across ERPNext images; use its ids.
 chown -R "$(id -u frappe):$(id -g frappe)" "$BENCH_DIR/apps"
 as_frappe "env/bin/pip install --quiet -e apps/frappe -e apps/erpnext -e apps/payments"
 as_frappe "env/bin/pip install --quiet --no-deps -e apps/$APP"
-as_frappe "env/bin/pip install --quiet unittest-xml-reporting==3.2.0"
+as_frappe "env/bin/pip install --quiet unittest-xml-reporting==3.2.0 '$COVERAGE_SPEC'"
 printf '%s\n' frappe erpnext payments "$APP" > "$BENCH_DIR/sites/apps.txt"
-as_frappe "bench set-config -g db_host 127.0.0.1 && bench set-config -gp db_port 3306"
+as_frappe "bench set-config -g db_host 127.0.0.1 && bench set-config -gp db_port $DB_PORT"
 for key in redis_cache redis_queue redis_socketio; do
-	as_frappe "bench set-config -g $key redis://127.0.0.1:6379"
+	as_frappe "bench set-config -g $key redis://127.0.0.1:$REDIS_PORT"
 done
 # The image keeps its built assets beside sites/ (a volume); email rendering reads sites/assets/assets.json.
 as_frappe "ln -sfn $BENCH_DIR/assets sites/assets"
 
-echo "== new-site $(date -u +%T)"
+step install
 as_frappe "bench new-site $SITE --db-root-password $DB_ROOT_PASSWORD --admin-password ci-admin --mariadb-user-host-login-scope=localhost --install-app erpnext --install-app payments --install-app $APP >/dev/null"
 as_frappe "bench --site $SITE set-config allow_tests true"
 
-echo "== run-tests $APP $(date -u +%T)"
+step migrate
+# Twice: the second run proves the fixtures and patches converge instead of piling up.
+as_frappe "bench --site $SITE migrate >/dev/null"
+doctypes_before="$(site_value frappe.db.count "{'dt': 'DocType', 'filters': {'module': '$MODULE'}}")"
+modified_before="$(site_value frappe.db.get_value "{'doctype': 'DocType', 'filters': 'Square Settings', 'fieldname': 'modified'}")"
+as_frappe "bench --site $SITE migrate >/dev/null"
+doctypes_after="$(site_value frappe.db.count "{'dt': 'DocType', 'filters': {'module': '$MODULE'}}")"
+modified_after="$(site_value frappe.db.get_value "{'doctype': 'DocType', 'filters': 'Square Settings', 'fieldname': 'modified'}")"
+echo "square doctypes: $doctypes_before after one migrate, $doctypes_after after two; Square Settings modified $modified_before -> $modified_after"
+[ "$doctypes_before" = "$doctypes_after" ] && [ "$doctypes_after" -gt 0 ] && [ "$modified_before" = "$modified_after" ] \
+	|| { echo "MIGRATE_NOT_IDEMPOTENT"; exit 5; }
+
+step tests
+# Frappe's --coverage starts coverage.py with the app as its source; the rc file in sites/ (the command's working
+# directory) turns on branch measurement and sets the report's rules.
+cat > "$BENCH_DIR/sites/.coveragerc" <<'RC'
+[run]
+branch = True
+
+[report]
+omit =
+	*/tests/*
+	*/tools/*
+show_missing = True
+# Imports only a type checker reads are never executed, and the package's __version__ line runs when frappe
+# imports the app at start-up, before coverage starts.
+exclude_also =
+	if TYPE_CHECKING:
+	^__version__ = 
+skip_covered = True
+fail_under = 100
+RC
+chown "$(id -u frappe):$(id -g frappe)" "$BENCH_DIR/sites/.coveragerc"
 set +e
-as_frappe "bench --site $SITE run-tests --app $APP --junit-xml-output $JUNIT" 2>&1 | tee "$LOG"
+as_frappe "bench --site $SITE run-tests --app $APP --coverage --junit-xml-output $JUNIT" 2>&1 | tee "$LOG"
 rc=${PIPESTATUS[0]}
 set -e
 # A run that discovered nothing exits 0 too: it only counts if tests ran, and every test defined in the tree ran.
@@ -110,6 +162,21 @@ mapfile -t DEFINED_TESTS < <(grep -rhoP '^\s*def \Ktest_\w+' --include='test_*.p
 for test in "${DEFINED_TESTS[@]}"; do
 	grep -q "name=\"$test\"" "$JUNIT" 2>/dev/null || { echo "TEST_NOT_RUN $test"; rc=4; }
 done
+step coverage
+if ! as_frappe "cd sites && ../env/bin/python -m coverage report --rcfile=.coveragerc"; then
+	echo "COVERAGE_BELOW_100"
+	[ "$rc" = 0 ] && rc=6
+fi
+
+step uninstall
+if [ "$rc" = 0 ]; then
+	as_frappe "bench --site $SITE uninstall-app $APP --yes --no-backup >/dev/null"
+	left_doctypes="$(site_value frappe.db.count "{'dt': 'DocType', 'filters': {'module': '$MODULE'}}")"
+	left_fields="$(site_value frappe.db.count "{'dt': 'Custom Field', 'filters': {'module': '$MODULE'}}")"
+	echo "after uninstall: $left_doctypes doctypes, $left_fields custom fields"
+	[ "$left_fields" = 0 ] && [ "$left_doctypes" = 0 ] || { echo "UNINSTALL_LEFT_BEHIND"; rc=7; }
+fi
+
 echo "== RESULT rc=$rc tests_defined=${#DEFINED_TESTS[@]} $(date -u +%T)"
 exit "$rc"
 }
