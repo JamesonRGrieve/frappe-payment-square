@@ -1,0 +1,48 @@
+{
+ "description": "The gift card's authorisation comes back FAILED: nothing was approved, so nothing is cancelled.",
+ "exchanges": [
+  {
+   "method": "POST",
+   "path": "/v2/payments",
+   "request": {
+    "source_id": "gftc:failed",
+    "idempotency_key": "<any>",
+    "amount_money": {
+     "amount": 3000,
+     "currency": "USD"
+    },
+    "location_id": "LTEST",
+    "reference_id": "<any>",
+    "autocomplete": false,
+    "note": "<any>",
+    "buyer_email_address": "buyer@example.com",
+    "accept_partial_authorization": true
+   },
+   "response": {
+    "payment": {
+     "id": "GP6",
+     "created_at": "2026-10-20T10:00:00Z",
+     "updated_at": "2026-10-20T10:00:00Z",
+     "amount_money": {
+      "amount": 3000,
+      "currency": "USD"
+     },
+     "approved_money": {
+      "amount": 3000,
+      "currency": "USD"
+     },
+     "status": "FAILED",
+     "source_type": "CARD",
+     "card_details": {
+      "status": "FAILED",
+      "card": {
+       "card_brand": "SQUARE_GIFT_CARD",
+       "last_4": "0000"
+      }
+     },
+     "location_id": "LTEST"
+    }
+   }
+  }
+ ]
+}

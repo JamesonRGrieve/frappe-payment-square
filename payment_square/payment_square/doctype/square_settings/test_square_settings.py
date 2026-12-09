@@ -8,6 +8,7 @@ from frappe.tests.utils import FrappeTestCase
 
 from payment_square import square_client
 from payment_square.api import payable_request
+from payment_square.tests.helpers import ensure_settings
 
 BODY = (
 	'{"merchant_id":"MLEFBHHSJGVHD","type":"webhooks.test_notification","event_id":'
@@ -88,17 +89,13 @@ class TestSquareClient(FrappeTestCase):
 class TestSquareSettings(FrappeTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
-		if not frappe.db.exists("Square Settings", GATEWAY):
-			frappe.get_doc(
-				{
-					"doctype": "Square Settings",
-					"gateway_name": GATEWAY,
-					"environment": "Sandbox",
-					"application_id": "sandbox-sq0idb-test",
-					"location_id": "LTEST",
-					"access_token": "EAAAtest",
-				}
-			).insert()
+		ensure_settings(
+			GATEWAY,
+			environment="Sandbox",
+			application_id="sandbox-sq0idb-test",
+			location_id="LTEST",
+			access_token="EAAAtest",
+		)
 
 	def tearDown(self):
 		frappe.db.rollback()
@@ -132,3 +129,7 @@ class TestSquareSettings(FrappeTestCase):
 	def test_missing_payment_request_is_404(self):
 		with self.assertRaises(frappe.DoesNotExistError):
 			payable_request("ACC-PRQ-DOES-NOT-EXIST")
+
+	def test_saving_again_keeps_one_payment_gateway(self):
+		frappe.get_doc("Square Settings", GATEWAY).save()
+		self.assertEqual(frappe.db.count("Payment Gateway", {"gateway": "Square-" + GATEWAY}), 1)

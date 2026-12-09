@@ -2,12 +2,15 @@
 """Auction holds (frappe-auction's Authorize at Bid contract) against the real test DB, with Square replaced by
 recorded exchanges (fixtures/hold_*.json, validated against Square's OpenAPI document): a hold authorised or
 declined and the caller told either way, only the payer may authorise it, and a hold completed for less than,
-or all of, what was authorised, or cancelled."""
+or all of, what was authorised, or cancelled; a hold left PENDING, the hold page and its endpoint."""
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import fmt_money
 
-from payment_square import holds, square_client
+from payment_square import api, holds, square_client
+from payment_square.templates.pages import square_hold as hold_page
+from payment_square.tests import helpers
 from payment_square.tests.replay import Replay
 
 GATEWAY = "_Test Square Holds"
@@ -120,6 +123,54 @@ class TestHolds(FrappeTestCase):
 		self.square("hold_release")
 		self.settings.release_hold("HP1")
 		self.replay.assert_done()
+
+	def test_a_pending_hold_is_cancelled_and_fails(self):
+		request = self.start()
+		self.square("hold_pending")
+		result = holds.authorize(request, "cnon:pending", PAYER)
+		self.replay.assert_done()
+		self.assertFalse(result["ok"])
+		self.assertEqual([call[:2] for call in CALLS], [("failed", "bid-1")])
+		self.assertEqual(frappe.db.get_value("Integration Request", request, "status"), "Failed")
+
+	def test_the_payer_authorises_through_the_hold_endpoint(self):
+		request = self.start()
+		self.square("hold_approved")
+		frappe.set_user(PAYER)
+		self.assertTrue(api.authorize_hold(request, "cnon:hold")["ok"])
+		self.replay.assert_done()
+
+	def test_another_services_request_is_not_a_hold(self):
+		other = frappe.get_doc(
+			{
+				"doctype": "Integration Request",
+				"integration_request_service": "Elsewhere",
+				"status": "Queued",
+				"data": frappe.as_json({"payer_email": PAYER}),
+			}
+		).insert(ignore_permissions=True)
+		with self.assertRaises(frappe.DoesNotExistError):
+			holds.pending(other.name, PAYER)
+
+	def test_the_hold_page_sends_a_guest_to_log_in(self):
+		request = self.start()
+		frappe.set_user("Guest")
+		with self.assertRaises(frappe.Redirect):
+			helpers.page_context(self, hold_page, request=request)
+		self.assertEqual(
+			frappe.local.flags.redirect_location, f"/login?redirect-to=/square_hold?request={request}"
+		)
+
+	def test_the_hold_page_shows_the_holds_own_amount(self):
+		request = self.start()
+		frappe.set_user(PAYER)
+		context = helpers.page_context(self, hold_page, request=request, amount="0.01")
+		self.assertEqual(context.request, request)
+		self.assertTrue(context.waiting)
+		self.assertEqual(context.title, "Booster box")
+		self.assertEqual(context.amount, fmt_money(50, currency="USD"))
+		self.assertEqual(context.return_url, "https://shop.example/auctions/booster-box")
+		self.assertEqual(context.sdk_url, square_client.WEB_SDK_URLS["Sandbox"])
 
 	def test_the_hold_contract_is_complete(self):
 		self.assertEqual(self.settings.max_hold_days, square_client.HOLD_DAYS)

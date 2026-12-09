@@ -85,6 +85,7 @@ python3 -m venv /tmp/lint
 (cd "$ROOT" && /tmp/lint/bin/ruff format --check . && /tmp/lint/bin/ruff check .)
 # -m from the checkout, not -I: -I implies -P (Python 3.11+), which drops the checkout from sys.path.
 (cd "$ROOT" && /tmp/lint/bin/python -m tools.validate_fixtures)
+(cd "$ROOT" && /tmp/lint/bin/python -m tools.gen_fixtures --check)
 
 step services
 # The runners have no IPv6 egress, and Debian's mirrors answer AAAA first.

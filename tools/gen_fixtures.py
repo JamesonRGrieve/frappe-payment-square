@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Writes the recorded Square exchanges the checkout tests replay (payment_square/tests/fixtures/*.json).
 Every shape here is checked against Square's OpenAPI document by ``python3 -m tools.validate_fixtures``;
-run that after ``python3 -m tools.gen_fixtures``."""
+run that after ``python3 -m tools.gen_fixtures``. ``--check`` (tools/ci.sh runs it) fails if a committed
+fixture differs from what this would write."""
 
 import json
+import sys
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parents[1] / "payment_square" / "tests" / "fixtures"
@@ -17,11 +19,13 @@ def m(amount):
 	return {"amount": amount, "currency": "USD"}
 
 
+FIXTURES = {}
+
+
 def write(name, description, exchanges):
-	OUT.mkdir(parents=True, exist_ok=True)
-	(OUT / f"{name}.json").write_text(
-		json.dumps({"description": description, "exchanges": exchanges}, indent=1) + "\n"
-	)
+	"""Records fixture ``name``; ``main`` writes (or, with --check, compares) them all."""
+	fixture = {"description": description, "exchanges": exchanges}
+	FIXTURES[f"{name}.json"] = json.dumps(fixture, indent=1) + "\n"
 
 
 def create(source, amount, *, split, gift_card=False):
@@ -40,6 +44,10 @@ def create(source, amount, *, split, gift_card=False):
 	return body
 
 
+# The card_details status that goes with a payment status (COMPLETED is CAPTURED, as is anything else).
+CARD_STATUS = {"APPROVED": "AUTHORIZED", "PENDING": "AUTHORIZED", "FAILED": "FAILED"}
+
+
 def payment(pid, status, amount, brand="VISA"):
 	return {
 		"id": pid,
@@ -50,7 +58,7 @@ def payment(pid, status, amount, brand="VISA"):
 		"status": status,
 		"source_type": "CARD",
 		"card_details": {
-			"status": "AUTHORIZED" if status == "APPROVED" else "CAPTURED",
+			"status": CARD_STATUS.get(status, "CAPTURED"),
 			"card": {"card_brand": brand, "last_4": "0000"},
 		},
 		"location_id": LOCATION,
@@ -76,8 +84,8 @@ def complete(pid, amount, brand="VISA"):
 	}
 
 
-def cancel(pid, amount):
-	voided = payment(pid, "CANCELED", amount, "SQUARE_GIFT_CARD")
+def cancel(pid, amount, brand="SQUARE_GIFT_CARD"):
+	voided = payment(pid, "CANCELED", amount, brand)
 	voided["card_details"]["status"] = "VOIDED"
 	return {
 		"method": "POST",
@@ -127,6 +135,30 @@ write(
 			"gftc:part", 3000, {"payment": payment("GP3", "APPROVED", 1000, GIFT)}, split=True, gift_card=True
 		),
 		cancel("GP3", 1000),
+	],
+)
+write(
+	"gift_card_failed",
+	"The gift card's authorisation comes back FAILED: nothing was approved, so nothing is cancelled.",
+	[
+		charge(
+			"gftc:failed",
+			3000,
+			{"payment": payment("GP6", "FAILED", 3000, GIFT)},
+			split=True,
+			gift_card=True,
+		)
+	],
+)
+write(
+	"card_failed",
+	"The card for the rest comes back FAILED (not declined): the gift card authorisation is cancelled.",
+	[
+		charge(
+			"gftc:part", 3000, {"payment": payment("GP7", "APPROVED", 1000, GIFT)}, split=True, gift_card=True
+		),
+		charge("cnon:failed", 2000, {"payment": payment("CP7", "FAILED", 2000)}, split=True),
+		cancel("GP7", 1000),
 	],
 )
 write(
@@ -281,3 +313,35 @@ write(
 	[fetch("HP1", 5000), complete("HP1", 5000)],
 )
 write("hold_release", "A losing bidder's hold is cancelled.", [cancel("HP1", 5000)])
+write(
+	"hold_pending",
+	"An auction hold that comes back PENDING, not APPROVED: it is cancelled rather than left to approve later.",
+	[
+		hold("cnon:pending", 5000, {"payment": payment("HP2", "PENDING", 5000)}),
+		cancel("HP2", 5000, "VISA"),
+	],
+)
+
+
+def check():
+	"""The committed fixtures are exactly what this writes: none edited by hand, none missing or extra."""
+	have = {path.name: path.read_text() for path in OUT.glob("*.json")}
+	drift = sorted(name for name in FIXTURES.keys() | have.keys() if FIXTURES.get(name) != have.get(name))
+	for name in drift:
+		print(f"fixture out of step with tools/gen_fixtures.py: {name}")
+	print(f"{len(FIXTURES)} fixtures, {len(drift)} out of step")
+	return 1 if drift else 0
+
+
+def main():
+	if sys.argv[1:] == ["--check"]:
+		return check()
+	OUT.mkdir(parents=True, exist_ok=True)
+	for name, text in FIXTURES.items():
+		(OUT / name).write_text(text)
+	print(f"{len(FIXTURES)} fixtures written to {OUT}")
+	return 0
+
+
+if __name__ == "__main__":
+	raise SystemExit(main())

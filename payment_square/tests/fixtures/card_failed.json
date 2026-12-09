@@ -1,0 +1,120 @@
+{
+ "description": "The card for the rest comes back FAILED (not declined): the gift card authorisation is cancelled.",
+ "exchanges": [
+  {
+   "method": "POST",
+   "path": "/v2/payments",
+   "request": {
+    "source_id": "gftc:part",
+    "idempotency_key": "<any>",
+    "amount_money": {
+     "amount": 3000,
+     "currency": "USD"
+    },
+    "location_id": "LTEST",
+    "reference_id": "<any>",
+    "autocomplete": false,
+    "note": "<any>",
+    "buyer_email_address": "buyer@example.com",
+    "accept_partial_authorization": true
+   },
+   "response": {
+    "payment": {
+     "id": "GP7",
+     "created_at": "2026-10-20T10:00:00Z",
+     "updated_at": "2026-10-20T10:00:00Z",
+     "amount_money": {
+      "amount": 1000,
+      "currency": "USD"
+     },
+     "approved_money": {
+      "amount": 1000,
+      "currency": "USD"
+     },
+     "status": "APPROVED",
+     "source_type": "CARD",
+     "card_details": {
+      "status": "AUTHORIZED",
+      "card": {
+       "card_brand": "SQUARE_GIFT_CARD",
+       "last_4": "0000"
+      }
+     },
+     "location_id": "LTEST"
+    }
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v2/payments",
+   "request": {
+    "source_id": "cnon:failed",
+    "idempotency_key": "<any>",
+    "amount_money": {
+     "amount": 2000,
+     "currency": "USD"
+    },
+    "location_id": "LTEST",
+    "reference_id": "<any>",
+    "autocomplete": false,
+    "note": "<any>",
+    "buyer_email_address": "buyer@example.com"
+   },
+   "response": {
+    "payment": {
+     "id": "CP7",
+     "created_at": "2026-10-20T10:00:00Z",
+     "updated_at": "2026-10-20T10:00:00Z",
+     "amount_money": {
+      "amount": 2000,
+      "currency": "USD"
+     },
+     "approved_money": {
+      "amount": 2000,
+      "currency": "USD"
+     },
+     "status": "FAILED",
+     "source_type": "CARD",
+     "card_details": {
+      "status": "FAILED",
+      "card": {
+       "card_brand": "VISA",
+       "last_4": "0000"
+      }
+     },
+     "location_id": "LTEST"
+    }
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v2/payments/GP7/cancel",
+   "request": null,
+   "response": {
+    "payment": {
+     "id": "GP7",
+     "created_at": "2026-10-20T10:00:00Z",
+     "updated_at": "2026-10-20T10:00:00Z",
+     "amount_money": {
+      "amount": 1000,
+      "currency": "USD"
+     },
+     "approved_money": {
+      "amount": 1000,
+      "currency": "USD"
+     },
+     "status": "CANCELED",
+     "source_type": "CARD",
+     "card_details": {
+      "status": "VOIDED",
+      "card": {
+       "card_brand": "SQUARE_GIFT_CARD",
+       "last_4": "0000"
+      }
+     },
+     "location_id": "LTEST"
+    }
+   }
+  }
+ ]
+}

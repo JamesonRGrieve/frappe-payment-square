@@ -3,18 +3,24 @@
 validated against Square's OpenAPI document): a card alone, a Square gift card alone, a gift card with a
 card for the rest, a gift card that needs a card, a declined card after a gift card authorisation, how each
 is booked (the gift card part to the gift card liability, never as money received), the webhook's guard,
-and refunding a split payment part by part."""
+and refunding a split payment part by part; requests that can't be paid, failed authorisations, a cancel that
+doesn't reach Square, the order hook, Square's signed webhook, a guest settled where the reference's hook leaves
+the request unpaid, and the checkout page."""
 
 import json
+from unittest import mock
 
 import frappe
 
 # ERPNext v16 builds its test data (_Test Company 1, _Test Bank USD - _TC1, …) when this module is imported;
 # at prod's erpnext v16.62.0 nothing else builds it for this app's tests.
 from erpnext.tests.utils import ERPNextTestSuite
+from frappe.utils import fmt_money
 
 from payment_square import api, checkout, square_client
-from payment_square.tests.replay import Replay
+from payment_square.templates.pages import square_checkout as checkout_page
+from payment_square.tests import helpers
+from payment_square.tests.replay import Replay, load
 
 GATEWAY = "_Test Square Checkout"
 COMPANY = "_Test Company 1"
@@ -22,6 +28,16 @@ BANK = "_Test Bank USD - _TC1"
 LIABILITY = "_Test Square Gift Cards - _TC1"
 GIFT_MODE = "_Test Square Gift Card"
 EMAIL = "buyer@example.com"
+WEBHOOK_URL = "https://erp.example/api/method/payment_square.api.webhook?gateway=_Test Square Checkout"
+WEBHOOK_KEY = "test-signature-key"
+
+
+def no_order(gateway, payment_request):
+	return None
+
+
+def an_order(gateway, payment_request):
+	return "SQ-ORD-9"
 
 
 def ensure_liability_account():
@@ -209,3 +225,131 @@ class TestCheckout(ERPNextTestSuite):
 		self.assertFalse(api.is_whole_card_payment(gift, self.request))
 		part = {**whole, "amount_money": {"amount": 2000, "currency": "USD"}}
 		self.assertFalse(api.is_whole_card_payment(part, self.request))
+
+	def test_an_unknown_request_is_not_found(self):
+		with self.assertRaises(frappe.DoesNotExistError):
+			api.make_payment("ACC-PRQ-NO-SUCH", source_id="cnon:card")
+
+	def test_a_request_for_another_gateway_is_refused(self):
+		frappe.db.set_value("Payment Request", self.request.name, "payment_gateway", "Stripe-Other")
+		with self.assertRaises(frappe.ValidationError):
+			api.make_payment(self.request.name, source_id="cnon:card")
+
+	def test_a_paid_request_is_not_paid_twice(self):
+		self.square("card_only")
+		api.make_payment(self.request.name, source_id="cnon:card")
+		with self.assertRaises(frappe.ValidationError):
+			api.make_payment(self.request.name, source_id="cnon:card")
+
+	def test_a_payment_needs_a_card_or_a_gift_card(self):
+		with self.assertRaises(frappe.ValidationError):
+			api.make_payment(self.request.name)
+
+	def test_a_guest_is_settled_when_the_hook_leaves_the_request_unpaid(self):
+		# ERPNext's own Payment Request may have no on_payment_authorized hook; the payment is then recorded
+		# here, as Administrator, since a guest paying an emailed link may not create a Payment Entry.
+		request = frappe.get_doc("Payment Request", self.request.name)
+		frappe.set_user("Guest")
+		with mock.patch.object(request, "run_method", return_value=None):
+			self.assertIsNone(api.settle(request))
+		self.assertEqual(frappe.session.user, "Guest")
+		frappe.set_user("Administrator")
+		self.assertEqual(self.status(), "Paid")
+		self.assertEqual([(paid_to, amount) for paid_to, _m, amount in self.entries()], [(BANK, 30)])
+
+	def test_refunding_an_unpaid_request_is_refused(self):
+		self.square()
+		with self.assertRaises(frappe.ValidationError):
+			api.refund(self.request.name)
+
+	def test_a_failed_gift_card_takes_nothing(self):
+		self.square("gift_card_failed")
+		result = api.make_payment(self.request.name, gift_card_source_id="gftc:failed")
+		self.replay.assert_done()
+		self.assertEqual(result["redirect_to"], api.FAILED_PAGE)
+		self.assertEqual(self.entries(), [])
+
+	def test_a_failed_card_cancels_the_gift_card_authorisation(self):
+		self.square("card_failed")
+		result = api.make_payment(self.request.name, source_id="cnon:failed", gift_card_source_id="gftc:part")
+		self.replay.assert_done()
+		self.assertEqual(result["redirect_to"], api.FAILED_PAGE)
+		self.assertEqual(self.entries(), [])
+
+	def test_a_cancel_that_does_not_reach_square_is_logged(self):
+		# The needs_card exchanges, with the network down when the gift card authorisation is cancelled.
+		replay = Replay(*(e for e in load("needs_card")["exchanges"] if not e["path"].endswith("/cancel")))
+
+		def transport(method, url, json=None, headers=None, timeout=None):
+			if url.endswith("/cancel"):
+				raise ConnectionError("network unreachable")
+			return replay(method, url, json=json, headers=headers, timeout=timeout)
+
+		square_client.transport = transport
+		result = api.make_payment(self.request.name, gift_card_source_id="gftc:part")
+		replay.assert_done()
+		self.assertTrue(result["needs_card"])
+		self.assertTrue(frappe.db.exists("Error Log", {"method": "Square authorisation GP3 not cancelled"}))
+
+	def test_the_first_order_hook_with_an_order_names_it(self):
+		hooks = [f"{__name__}.no_order", f"{__name__}.an_order"]
+		with mock.patch.object(frappe, "get_hooks", return_value=hooks):
+			self.assertEqual(self.order_hook(frappe._dict(gateway_name=GATEWAY), self.request), "SQ-ORD-9")
+
+	def webhook(self, event, signed=True):
+		settings = frappe.get_doc("Square Settings", GATEWAY)
+		settings.webhook_url, settings.webhook_signature_key = WEBHOOK_URL, WEBHOOK_KEY
+		settings.save()
+		helpers.webhook_request(self, event, (WEBHOOK_KEY, WEBHOOK_URL) if signed else None)
+		return api.webhook(GATEWAY)
+
+	def completed(self, brand="VISA", amount=3000):
+		payment = {
+			"id": "CPW",
+			"status": "COMPLETED",
+			"reference_id": self.request.name,
+			"amount_money": {"amount": amount, "currency": "USD"},
+			"card_details": {"card": {"card_brand": brand}},
+		}
+		return {"type": "payment.updated", "data": {"object": {"payment": payment}}}
+
+	def test_the_webhook_refuses_a_bad_signature(self):
+		with self.assertRaises(frappe.PermissionError):
+			self.webhook(self.completed(), signed=False)
+		self.assertEqual(self.status(), "Requested")
+
+	def test_the_webhook_settles_a_whole_card_payment_once(self):
+		self.assertEqual(self.webhook(self.completed()), {"ok": True})
+		self.assertEqual(self.status(), "Paid")
+		self.assertEqual(self.webhook(self.completed()), {"ok": True})
+		self.assertEqual([(paid_to, amount) for paid_to, _m, amount in self.entries()], [(BANK, 30)])
+
+	def test_the_webhook_leaves_a_gift_card_payment_for_an_accountant(self):
+		self.webhook(self.completed(brand="SQUARE_GIFT_CARD"))
+		self.assertEqual(self.status(), "Requested")
+		title = f"Square payment CPW for {self.request.name} needs settling by hand"
+		self.assertTrue(frappe.db.exists("Error Log", {"method": title}))
+
+	def test_the_webhook_ignores_other_events(self):
+		self.assertEqual(self.webhook({"type": "payment.created", "data": {}}), {"ok": True})
+		self.assertEqual(self.status(), "Requested")
+
+	def test_the_checkout_page_shows_the_requests_own_amount(self):
+		context = helpers.page_context(
+			self,
+			checkout_page,
+			reference_doctype="Payment Request",
+			reference_docname=self.request.name,
+			amount="0.01",
+		)
+		self.assertEqual(context.payment_request, self.request.name)
+		self.assertEqual(context.title, COMPANY)
+		self.assertEqual(context.amount, fmt_money(30, currency="USD"))
+		self.assertEqual(context.location_id, "LTEST")
+		self.assertEqual(context.sdk_url, square_client.WEB_SDK_URLS["Sandbox"])
+		self.assertTrue(context.accept_gift_cards)
+
+	def test_an_incomplete_payment_link_goes_to_a_message(self):
+		with self.assertRaises(frappe.Redirect):
+			helpers.page_context(self, checkout_page, reference_docname=self.request.name)
+		self.assertTrue(frappe.local.flags.redirect_location.startswith("/message?id="))
