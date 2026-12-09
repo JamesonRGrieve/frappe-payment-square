@@ -8,7 +8,10 @@ and refunding a split payment part by part."""
 import json
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+
+# ERPNext v16 builds its test data (_Test Company 1, _Test Bank USD - _TC1, …) when this module is imported;
+# at prod's erpnext v16.62.0 nothing else builds it for this app's tests.
+from erpnext.tests.utils import ERPNextTestSuite
 
 from payment_square import api, checkout, square_client
 from payment_square.tests.replay import Replay
@@ -40,7 +43,7 @@ def ensure_liability_account():
 	).insert(ignore_permissions=True)
 
 
-class TestCheckout(FrappeTestCase):
+class TestCheckout(ERPNextTestSuite):
 	def setUp(self):
 		frappe.set_user("Administrator")
 		ensure_liability_account()
