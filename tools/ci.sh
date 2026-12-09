@@ -54,7 +54,8 @@ echo "== lint $(date -u +%T)"
 python3 -m venv /tmp/lint
 /tmp/lint/bin/pip install --quiet "ruff==$RUFF_VERSION"
 (cd "$ROOT" && /tmp/lint/bin/ruff format --check . && /tmp/lint/bin/ruff check .)
-(cd "$ROOT" && python3 -I -m tools.validate_fixtures)
+# Not -I: since Python 3.11 it implies -P, which leaves the checkout off sys.path, so tools.* would not import.
+(cd "$ROOT" && python3 -m tools.validate_fixtures)
 
 echo "== services $(date -u +%T)"
 # The runners have no IPv6 egress, and Debian's mirrors answer AAAA first.
