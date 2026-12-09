@@ -64,8 +64,21 @@ pin_app() {
 	git -C "$BENCH_DIR/apps/$name" checkout --quiet FETCH_HEAD
 }
 
-# One value from the site's database, printed alone.
-site_value() { as_frappe "bench --site $SITE execute $1 --kwargs \"$2\"" | tail -1; }
+# A count on the site. `bench execute` prints nothing when the result is falsy, so an empty answer from a call that
+# succeeded is 0; a call that fails prints COUNT_FAILED, which no comparison with a number accepts.
+site_count() {
+	local out
+	out="$(as_frappe "bench --site $SITE execute frappe.db.count --kwargs \"$1\"")" || { echo COUNT_FAILED; return; }
+	out="$(printf '%s\n' "$out" | tail -1)"
+	echo "${out:-0}"
+}
+# One value from the site's database, printed alone; a failed or empty answer prints VALUE_FAILED.
+site_value() {
+	local out
+	out="$(as_frappe "bench --site $SITE execute $1 --kwargs \"$2\"")" || { echo VALUE_FAILED; return; }
+	out="$(printf '%s\n' "$out" | tail -1)"
+	echo "${out:-VALUE_FAILED}"
+}
 
 step lint
 python3 -m venv /tmp/lint
@@ -122,10 +135,10 @@ as_frappe "bench --site $SITE set-config allow_tests true"
 step migrate
 # Twice: the second run proves the fixtures and patches converge instead of piling up.
 as_frappe "bench --site $SITE migrate >/dev/null"
-doctypes_before="$(site_value frappe.db.count "{'dt': 'DocType', 'filters': {'module': '$MODULE'}}")"
+doctypes_before="$(site_count "{'dt': 'DocType', 'filters': {'module': '$MODULE'}}")"
 modified_before="$(site_value frappe.db.get_value "{'doctype': 'DocType', 'filters': 'Square Settings', 'fieldname': 'modified'}")"
 as_frappe "bench --site $SITE migrate >/dev/null"
-doctypes_after="$(site_value frappe.db.count "{'dt': 'DocType', 'filters': {'module': '$MODULE'}}")"
+doctypes_after="$(site_count "{'dt': 'DocType', 'filters': {'module': '$MODULE'}}")"
 modified_after="$(site_value frappe.db.get_value "{'doctype': 'DocType', 'filters': 'Square Settings', 'fieldname': 'modified'}")"
 echo "square doctypes: $doctypes_before after one migrate, $doctypes_after after two; Square Settings modified $modified_before -> $modified_after"
 [ "$doctypes_before" = "$doctypes_after" ] && [ "$doctypes_after" -gt 0 ] && [ "$modified_before" = "$modified_after" ] \
@@ -171,8 +184,8 @@ fi
 step uninstall
 if [ "$rc" = 0 ]; then
 	as_frappe "bench --site $SITE uninstall-app $APP --yes --no-backup >/dev/null"
-	left_doctypes="$(site_value frappe.db.count "{'dt': 'DocType', 'filters': {'module': '$MODULE'}}")"
-	left_fields="$(site_value frappe.db.count "{'dt': 'Custom Field', 'filters': {'module': '$MODULE'}}")"
+	left_doctypes="$(site_count "{'dt': 'DocType', 'filters': {'module': '$MODULE'}}")"
+	left_fields="$(site_count "{'dt': 'Custom Field', 'filters': {'module': '$MODULE'}}")"
 	echo "after uninstall: $left_doctypes doctypes, $left_fields custom fields"
 	[ "$left_fields" = 0 ] && [ "$left_doctypes" = 0 ] || { echo "UNINSTALL_LEFT_BEHIND"; rc=7; }
 fi
