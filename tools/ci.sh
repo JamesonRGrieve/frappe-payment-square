@@ -58,10 +58,9 @@ pin_app() {
 		return
 	fi
 	echo "$name $have in the image; replacing with $version ($ref)"
-	rm -rf "$BENCH_DIR/apps/$name"
-	git init --quiet "$BENCH_DIR/apps/$name"
-	git -C "$BENCH_DIR/apps/$name" fetch --quiet --depth 1 "https://github.com/frappe/$name" "$ref"
-	git -C "$BENCH_DIR/apps/$name" checkout --quiet FETCH_HEAD
+	as_frappe "rm -rf apps/$name && git init --quiet apps/$name &&
+		git -C apps/$name fetch --quiet --depth 1 https://github.com/frappe/$name $ref &&
+		git -C apps/$name checkout --quiet FETCH_HEAD"
 }
 
 # A count on the site. `bench execute` prints nothing when the result is falsy, so an empty answer from a call that
@@ -111,12 +110,12 @@ mariadb -e "ALTER USER 'root'@'localhost' IDENTIFIED VIA mysql_native_password U
 step apps
 pin_app frappe "$FRAPPE_REF" "$FRAPPE_VERSION"
 pin_app erpnext "$ERPNEXT_REF" "$ERPNEXT_VERSION"
-git clone --quiet https://github.com/frappe/payments "$BENCH_DIR/apps/payments"
-git -C "$BENCH_DIR/apps/payments" checkout --quiet "$PAYMENTS_REF"
-mkdir -p "$BENCH_DIR/apps/$APP"
-tar -C "$ROOT" --exclude=.git --exclude=.cache --exclude=.ruff_cache -cf - . | tar -C "$BENCH_DIR/apps/$APP" -xf -
-# The frappe user's group is named differently across ERPNext images; use its ids.
-chown -R "$(id -u frappe):$(id -g frappe)" "$BENCH_DIR/apps"
+# Everything under apps/ is written by the frappe user, the owner of the image's bench. A recursive chown of apps/
+# afterwards would copy every file of the image's apps up into the container layer (711 MB and 30 minutes in D state
+# on a busy runner, Frappe Vehicles on 58138, 2026-12-09).
+as_frappe "git clone --quiet https://github.com/frappe/payments apps/payments &&
+	git -C apps/payments checkout --quiet $PAYMENTS_REF && mkdir -p apps/$APP"
+tar -C "$ROOT" --exclude=.git --exclude=.cache --exclude=.ruff_cache -cf - . | as_frappe "tar -C apps/$APP -xf -"
 as_frappe "env/bin/pip install --quiet -e apps/frappe -e apps/erpnext -e apps/payments"
 as_frappe "env/bin/pip install --quiet --no-deps -e apps/$APP"
 as_frappe "env/bin/pip install --quiet unittest-xml-reporting==3.2.0 '$COVERAGE_SPEC'"
