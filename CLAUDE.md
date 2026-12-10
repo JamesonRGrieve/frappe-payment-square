@@ -15,7 +15,8 @@ links and frappe-webshop checkout). Requires `payments` and `erpnext`.
    - runs `on_payment_authorized("Completed")` (the webshop override redirects store customers);
    - if the PR is still unpaid (stock ERPNext has no such hook; the webshop's skips guests), calls `set_as_paid()` as Administrator → Payment Entry.
 5. Webhook `payment.updated` + `COMPLETED`, with `reference_id` = PR name: settle if still payable and it is a whole card payment; a gift card or split part is logged for an accountant instead (never booked wrong or twice).
-6. Refund: each payment back to where it came from (gift card part to the gift card). Signature = base64(HMAC-SHA256(key, webhook_url + raw body)); `webhook_url` must match the Square subscription exactly.
+6. Refund: each payment back to where it came from (gift card part to the gift card). Signature = base64(HMAC-SHA256(key, webhook_url + raw body)). `webhook_url` is a virtual field built from `get_url()` and the gateway name (never typed, never stored); register exactly that URL as the Square subscription's notification URL (the Settings' Copy Webhook URL button).
+7. Settings status: Test Connection runs RetrieveLocation (read-only) and keeps `connection_status` / `connection_tested_on`; a webhook with a valid signature stamps `last_webhook_received` / `last_webhook_type`.
 
 ## Auction holds (frappe-auction's Authorize at Bid)
 

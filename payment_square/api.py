@@ -11,7 +11,7 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import fmt_money
+from frappe.utils import fmt_money, now_datetime
 
 from payment_square import square_client
 from payment_square.checkout import GIFT_CARD_BRAND
@@ -109,12 +109,18 @@ def webhook(gateway):
 	signature = frappe.get_request_header("x-square-hmacsha256-signature")
 	if not square_client.is_valid_signature(
 		settings.get_password("webhook_signature_key", raise_exception=False),
-		settings.webhook_url or "",
+		settings.webhook_url,
 		raw,
 		signature,
 	):
 		raise frappe.PermissionError
 	event = json.loads(raw)
+	frappe.db.set_value(
+		"Square Settings",
+		settings.name,
+		{"last_webhook_received": now_datetime(), "last_webhook_type": str(event.get("type") or "")},
+		update_modified=False,
+	)
 	payment = ((event.get("data") or {}).get("object") or {}).get("payment") or {}
 	if event.get("type") == "payment.updated" and payment.get("status") == "COMPLETED":
 		name = payment.get("reference_id")

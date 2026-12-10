@@ -321,6 +321,39 @@ write(
 		cancel("HP2", 5000, "VISA"),
 	],
 )
+write(
+	"location",
+	"The Settings' connection test: RetrieveLocation answers with the account's location.",
+	[
+		{
+			"method": "GET",
+			"path": f"/v2/locations/{LOCATION}",
+			"request": None,
+			"response": {"location": {"id": LOCATION, "name": "Test Store", "status": "ACTIVE"}},
+		}
+	],
+)
+write(
+	"location_unauthorized",
+	"The Settings' connection test with a token Square refuses.",
+	[
+		{
+			"method": "GET",
+			"path": f"/v2/locations/{LOCATION}",
+			"request": None,
+			"status": 401,
+			"response": {
+				"errors": [
+					{
+						"category": "AUTHENTICATION_ERROR",
+						"code": "UNAUTHORIZED",
+						"detail": "This request could not be authorized.",
+					}
+				]
+			},
+		}
+	],
+)
 
 
 def check():

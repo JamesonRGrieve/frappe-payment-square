@@ -1,0 +1,20 @@
+{
+ "description": "The Settings' connection test with a token Square refuses.",
+ "exchanges": [
+  {
+   "method": "GET",
+   "path": "/v2/locations/LTEST",
+   "request": null,
+   "status": 401,
+   "response": {
+    "errors": [
+     {
+      "category": "AUTHENTICATION_ERROR",
+      "code": "UNAUTHORIZED",
+      "detail": "This request could not be authorized."
+     }
+    ]
+   }
+  }
+ ]
+}

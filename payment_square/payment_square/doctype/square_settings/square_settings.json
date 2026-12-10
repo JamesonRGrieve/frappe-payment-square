@@ -19,7 +19,13 @@
   "gift_cards_section",
   "accept_gift_cards",
   "gift_card_liability_account",
-  "gift_card_mode_of_payment"
+  "gift_card_mode_of_payment",
+  "status_section",
+  "connection_status",
+  "connection_tested_on",
+  "column_break_status",
+  "last_webhook_received",
+  "last_webhook_type"
  ],
  "fields": [
   {
@@ -74,10 +80,12 @@
    "label": "Webhook"
   },
   {
-   "description": "The notification URL exactly as registered in the Square webhook subscription: https://<host>/api/method/payment_square.api.webhook?gateway=<gateway name>. Square signs this URL plus the body.",
+   "description": "Register this exact URL as the Square webhook subscription's notification URL. It is built from this site's address and the gateway name, and Square signs it with the body.",
    "fieldname": "webhook_url",
    "fieldtype": "Data",
-   "label": "Webhook URL"
+   "is_virtual": 1,
+   "label": "Webhook URL",
+   "read_only": 1
   },
   {
    "fieldname": "webhook_signature_key",
@@ -112,11 +120,50 @@
    "options": "Mode of Payment",
    "depends_on": "accept_gift_cards",
    "mandatory_depends_on": "accept_gift_cards"
+  },
+  {
+   "fieldname": "status_section",
+   "fieldtype": "Section Break",
+   "label": "Status"
+  },
+  {
+   "description": "Result of the last Test Connection (Square's RetrieveLocation for this location).",
+   "fieldname": "connection_status",
+   "fieldtype": "Data",
+   "label": "Connection Status",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "connection_tested_on",
+   "fieldtype": "Datetime",
+   "label": "Connection Tested On",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_status",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "When Square last sent a webhook with a valid signature.",
+   "fieldname": "last_webhook_received",
+   "fieldtype": "Datetime",
+   "label": "Last Webhook Received",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_webhook_type",
+   "fieldtype": "Data",
+   "label": "Last Webhook Type",
+   "no_copy": 1,
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-10-20 18:00:00.000000",
+ "modified": "2026-12-10 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Payment Square",
  "name": "Square Settings",

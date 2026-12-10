@@ -184,6 +184,11 @@ def cancel_payment(environment, access_token, payment_id):
 	return _post(environment, access_token, f"/v2/payments/{payment_id}/cancel", None)["payment"]
 
 
+def retrieve_location(environment, access_token, location_id):
+	"""RetrieveLocation: read-only, so the Settings' connection test can prove the token and location."""
+	return _call("GET", environment, access_token, f"/v2/locations/{location_id}", None)["location"]
+
+
 def pay_order(environment, access_token, order_id, payment_ids):
 	return _post(
 		environment, access_token, f"/v2/orders/{order_id}/pay", pay_order_body(order_id, payment_ids)

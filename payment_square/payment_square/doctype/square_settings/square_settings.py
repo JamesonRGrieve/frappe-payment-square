@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import call_hook_method, get_url
+from frappe.utils import call_hook_method, get_url, now_datetime
 
 from payment_square import square_client
 
@@ -38,6 +38,24 @@ class SquareSettings(Document):
 		gateway = GATEWAY_PREFIX + self.gateway_name
 		create_payment_gateway(gateway, settings="Square Settings", controller=self.gateway_name)
 		call_hook_method("payment_gateway_enabled", gateway=gateway)
+
+	@property
+	def webhook_url(self):
+		"""The notification URL to register with Square, which Square signs with each body (a virtual field:
+		built, never stored, so it can't drift from this site and this gateway)."""
+		return get_url(f"/api/method/payment_square.api.webhook?{urlencode({'gateway': self.gateway_name})}")
+
+	@frappe.whitelist()
+	def test_connection(self):
+		"""Square's read-only RetrieveLocation for this account's location, which proves the access token, the
+		environment and the location id together; the result is kept on the record."""
+		try:
+			square_client.retrieve_location(self.environment, self.get_password("access_token"), self.location_id)
+			status = "Connected"
+		except (square_client.SquareError, OSError) as error:
+			status = f"Failed: {error}"
+		self.db_set({"connection_status": status, "connection_tested_on": now_datetime()}, update_modified=False)
+		return status
 
 	def validate_transaction_currency(self, currency):
 		if currency not in SUPPORTED_CURRENCIES:

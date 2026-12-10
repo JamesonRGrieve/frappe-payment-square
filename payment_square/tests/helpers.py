@@ -43,16 +43,21 @@ def signature(key, url, raw):
 	return base64.b64encode(hmac.new(key.encode(), (url + raw).encode(), hashlib.sha256).digest()).decode()
 
 
-def webhook_request(test, event, signed_with=None):
-	"""Makes the current request Square's POST of ``event``, signed with ``signed_with`` (key, URL), or with a
-	signature that matches nothing when that is None; the request is put back afterwards."""
+def webhook_request(test, event, gateway, key=None):
+	"""Makes the current request Square's POST of ``event`` to ``gateway``, signed with ``key`` over the webhook
+	URL its Square Settings build under this very request (as Square signs the URL it was given), or with a
+	signature that matches nothing when ``key`` is None; the request is put back afterwards."""
 	raw = json.dumps(event)
-	header = signature(*signed_with, raw) if signed_with else "not-a-signature"
-	request = Request(
-		EnvironBuilder(
-			method="POST", data=raw, headers={SIGNATURE_HEADER: header, "Content-Type": "application/json"}
-		).get_environ()
-	)
+
+	def install(headers):
+		frappe.local.request = Request(
+			EnvironBuilder(
+				method="POST", data=raw, headers={"Content-Type": "application/json", **headers}
+			).get_environ()
+		)
+
 	saved = getattr(frappe.local, "request", None)
-	frappe.local.request = request
 	test.addCleanup(setattr, frappe.local, "request", saved)
+	install({})
+	url = frappe.get_doc("Square Settings", gateway).webhook_url
+	install({SIGNATURE_HEADER: signature(key, url, raw) if key else "not-a-signature"})

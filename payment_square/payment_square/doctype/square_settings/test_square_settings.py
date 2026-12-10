@@ -5,10 +5,12 @@ Square sandbox (the go-live gate), not mocked here."""
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import get_url
 
 from payment_square import square_client
 from payment_square.api import payable_request
 from payment_square.tests.helpers import ensure_settings
+from payment_square.tests.replay import Replay
 
 BODY = (
 	'{"merchant_id":"MLEFBHHSJGVHD","type":"webhooks.test_notification","event_id":'
@@ -98,7 +100,43 @@ class TestSquareSettings(FrappeTestCase):
 		)
 
 	def tearDown(self):
+		square_client.transport = square_client.requests.request
 		frappe.db.rollback()
+
+	def test_webhook_url_is_built_from_the_site_and_the_gateway_name(self):
+		settings = frappe.get_doc("Square Settings", GATEWAY)
+		expected = get_url("/api/method/payment_square.api.webhook?gateway=_Test+Square")
+		self.assertEqual(settings.webhook_url, expected)
+		self.assertTrue(expected.startswith(("http://", "https://")))
+		self.assertNotIn(":///", expected)
+		self.assertEqual(settings.as_dict()["webhook_url"], expected)
+
+	def connection(self, transport):
+		square_client.transport = transport
+		status = frappe.get_doc("Square Settings", GATEWAY).test_connection()
+		stored, tested_on = frappe.db.get_value(
+			"Square Settings", GATEWAY, ["connection_status", "connection_tested_on"]
+		)
+		self.assertEqual(stored, status)
+		self.assertIsNotNone(tested_on)
+		return status
+
+	def test_a_connection_test_square_answers_is_connected(self):
+		replay = Replay.of("location")
+		self.assertEqual(self.connection(replay), "Connected")
+		replay.assert_done()
+
+	def test_a_connection_test_square_refuses_is_failed(self):
+		self.assertEqual(
+			self.connection(Replay.of("location_unauthorized")),
+			"Failed: Square /v2/locations/LTEST failed with HTTP 401",
+		)
+
+	def test_a_connection_test_that_cannot_reach_square_is_failed(self):
+		def unreachable(*args, **kwargs):
+			raise ConnectionError("network unreachable")
+
+		self.assertEqual(self.connection(unreachable), "Failed: network unreachable")
 
 	def test_save_registers_payment_gateway(self):
 		self.assertEqual(

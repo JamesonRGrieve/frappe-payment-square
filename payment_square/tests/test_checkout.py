@@ -28,7 +28,6 @@ BANK = "_Test Bank USD - _TC1"
 LIABILITY = "_Test Square Gift Cards - _TC1"
 GIFT_MODE = "_Test Square Gift Card"
 EMAIL = "buyer@example.com"
-WEBHOOK_URL = "https://erp.example/api/method/payment_square.api.webhook?gateway=_Test Square Checkout"
 WEBHOOK_KEY = "test-signature-key"
 
 
@@ -298,10 +297,13 @@ class TestCheckout(ERPNextTestSuite):
 
 	def webhook(self, event, signed=True):
 		settings = frappe.get_doc("Square Settings", GATEWAY)
-		settings.webhook_url, settings.webhook_signature_key = WEBHOOK_URL, WEBHOOK_KEY
+		settings.webhook_signature_key = WEBHOOK_KEY
 		settings.save()
-		helpers.webhook_request(self, event, (WEBHOOK_KEY, WEBHOOK_URL) if signed else None)
+		helpers.webhook_request(self, event, GATEWAY, WEBHOOK_KEY if signed else None)
 		return api.webhook(GATEWAY)
+
+	def last_webhook(self):
+		return frappe.db.get_value("Square Settings", GATEWAY, ["last_webhook_received", "last_webhook_type"])
 
 	def completed(self, brand="VISA", amount=3000):
 		payment = {
@@ -314,9 +316,11 @@ class TestCheckout(ERPNextTestSuite):
 		return {"type": "payment.updated", "data": {"object": {"payment": payment}}}
 
 	def test_the_webhook_refuses_a_bad_signature(self):
+		frappe.db.set_value("Square Settings", GATEWAY, {"last_webhook_received": None, "last_webhook_type": None})
 		with self.assertRaises(frappe.PermissionError):
 			self.webhook(self.completed(), signed=False)
 		self.assertEqual(self.status(), "Requested")
+		self.assertEqual(self.last_webhook(), (None, None))
 
 	def test_the_webhook_settles_a_whole_card_payment_once(self):
 		self.assertEqual(self.webhook(self.completed()), {"ok": True})
@@ -333,6 +337,11 @@ class TestCheckout(ERPNextTestSuite):
 	def test_the_webhook_ignores_other_events(self):
 		self.assertEqual(self.webhook({"type": "payment.created", "data": {}}), {"ok": True})
 		self.assertEqual(self.status(), "Requested")
+		received, kind = self.last_webhook()
+		self.assertEqual(kind, "payment.created")
+		self.assertIsNotNone(received)
+		self.assertEqual(self.webhook({"data": {}}), {"ok": True})
+		self.assertEqual(self.last_webhook()[1], "")
 
 	def test_the_checkout_page_shows_the_requests_own_amount(self):
 		context = helpers.page_context(

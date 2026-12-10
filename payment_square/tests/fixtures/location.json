@@ -1,0 +1,17 @@
+{
+ "description": "The Settings' connection test: RetrieveLocation answers with the account's location.",
+ "exchanges": [
+  {
+   "method": "GET",
+   "path": "/v2/locations/LTEST",
+   "request": null,
+   "response": {
+    "location": {
+     "id": "LTEST",
+     "name": "Test Store",
+     "status": "ACTIVE"
+    }
+   }
+  }
+ ]
+}
