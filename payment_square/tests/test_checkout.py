@@ -316,7 +316,9 @@ class TestCheckout(ERPNextTestSuite):
 		return {"type": "payment.updated", "data": {"object": {"payment": payment}}}
 
 	def test_the_webhook_refuses_a_bad_signature(self):
-		frappe.db.set_value("Square Settings", GATEWAY, {"last_webhook_received": None, "last_webhook_type": None})
+		frappe.db.set_value(
+			"Square Settings", GATEWAY, {"last_webhook_received": None, "last_webhook_type": None}
+		)
 		with self.assertRaises(frappe.PermissionError):
 			self.webhook(self.completed(), signed=False)
 		self.assertEqual(self.status(), "Requested")

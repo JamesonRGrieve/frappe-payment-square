@@ -50,11 +50,15 @@ class SquareSettings(Document):
 		"""Square's read-only RetrieveLocation for this account's location, which proves the access token, the
 		environment and the location id together; the result is kept on the record."""
 		try:
-			square_client.retrieve_location(self.environment, self.get_password("access_token"), self.location_id)
+			square_client.retrieve_location(
+				self.environment, self.get_password("access_token"), self.location_id
+			)
 			status = "Connected"
 		except (square_client.SquareError, OSError) as error:
 			status = f"Failed: {error}"
-		self.db_set({"connection_status": status, "connection_tested_on": now_datetime()}, update_modified=False)
+		self.db_set(
+			{"connection_status": status, "connection_tested_on": now_datetime()}, update_modified=False
+		)
 		return status
 
 	def validate_transaction_currency(self, currency):
