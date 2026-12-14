@@ -9,8 +9,9 @@ from frappe.utils import get_url
 
 from payment_square import square_client
 from payment_square.api import payable_request
+from payment_square.tests import schema
 from payment_square.tests.helpers import ensure_settings
-from payment_square.tests.replay import Replay
+from payment_square.tests.replay import Replay, unreachable
 
 BODY = (
 	'{"merchant_id":"MLEFBHHSJGVHD","type":"webhooks.test_notification","event_id":'
@@ -21,6 +22,10 @@ HEADER = "GF4YkrJgGBDZ9NIYbNXBnMzqb2HoL4RW/S6vkZ9/2N4="
 KEY = "Ibxx_5AKakO-3qeNVR61Dw"
 URL = "https://webhook.site/679a4f3a-dcfa-49ee-bac5-9d0edad886b9"
 GATEWAY = "_Test Square"
+
+
+class TestSquareSettingsSchema(schema.SchemaCase):
+	DOCTYPE = "Square Settings"
 
 
 class TestSquareClient(FrappeTestCase):
@@ -111,7 +116,7 @@ class TestSquareSettings(FrappeTestCase):
 		self.assertNotIn(":///", expected)
 		self.assertEqual(settings.as_dict()["webhook_url"], expected)
 
-	def connection(self, transport):
+	def connection(self, transport: square_client.Transport) -> str:
 		square_client.transport = transport
 		status = frappe.get_doc("Square Settings", GATEWAY).test_connection()
 		stored, tested_on = frappe.db.get_value(
@@ -133,9 +138,6 @@ class TestSquareSettings(FrappeTestCase):
 		)
 
 	def test_a_connection_test_that_cannot_reach_square_is_failed(self) -> None:
-		def unreachable(*args, **kwargs):
-			raise ConnectionError("network unreachable")
-
 		self.assertEqual(self.connection(unreachable), "Failed: network unreachable")
 
 	def test_save_registers_payment_gateway(self) -> None:

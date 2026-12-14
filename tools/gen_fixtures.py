@@ -7,6 +7,10 @@ fixture differs from what this would write."""
 import json
 import sys
 from pathlib import Path
+from typing import Any
+
+# A recorded request, response or exchange, as JSON.
+type Json = dict[str, Any]
 
 OUT = Path(__file__).resolve().parents[1] / "payment_square" / "tests" / "fixtures"
 ANY = "<any>"
@@ -15,21 +19,21 @@ EMAIL = "buyer@example.com"
 CREATED = "2026-10-20T10:00:00Z"
 
 
-def m(amount):
+def m(amount: int) -> Json:
 	return {"amount": amount, "currency": "USD"}
 
 
-FIXTURES = {}
+FIXTURES: dict[str, str] = {}
 
 
-def write(name, description, exchanges):
+def write(name: str, description: str, exchanges: list[Json]) -> None:
 	"""Records fixture ``name``; ``main`` writes (or, with --check, compares) them all."""
 	fixture = {"description": description, "exchanges": exchanges}
 	FIXTURES[f"{name}.json"] = json.dumps(fixture, indent=1) + "\n"
 
 
-def create(source, amount, *, split, gift_card=False):
-	body = {
+def create(source: str, amount: int, *, split: bool, gift_card: bool = False) -> Json:
+	body: Json = {
 		"source_id": source,
 		"idempotency_key": ANY,
 		"amount_money": m(amount),
@@ -48,7 +52,7 @@ def create(source, amount, *, split, gift_card=False):
 CARD_STATUS = {"APPROVED": "AUTHORIZED", "PENDING": "AUTHORIZED", "FAILED": "FAILED"}
 
 
-def payment(pid, status, amount, brand="VISA"):
+def payment(pid: str, status: str, amount: int, brand: str = "VISA") -> Json:
 	return {
 		"id": pid,
 		"created_at": CREATED,
@@ -65,17 +69,26 @@ def payment(pid, status, amount, brand="VISA"):
 	}
 
 
-def charge(source, amount, response, *, split, gift_card=False, status=200, order_id=None):
+def charge(
+	source: str,
+	amount: int,
+	response: Json,
+	*,
+	split: bool,
+	gift_card: bool = False,
+	status: int = 200,
+	order_id: str | None = None,
+) -> Json:
 	request = create(source, amount, split=split, gift_card=gift_card)
 	if order_id:
 		request["order_id"] = order_id
-	exchange = {"method": "POST", "path": "/v2/payments", "request": request, "response": response}
+	exchange: Json = {"method": "POST", "path": "/v2/payments", "request": request, "response": response}
 	if status != 200:
 		exchange["status"] = status
 	return exchange
 
 
-def complete(pid, amount, brand="VISA"):
+def complete(pid: str, amount: int, brand: str = "VISA") -> Json:
 	return {
 		"method": "POST",
 		"path": f"/v2/payments/{pid}/complete",
@@ -84,7 +97,7 @@ def complete(pid, amount, brand="VISA"):
 	}
 
 
-def cancel(pid, amount, brand="SQUARE_GIFT_CARD"):
+def cancel(pid: str, amount: int, brand: str = "SQUARE_GIFT_CARD") -> Json:
 	voided = payment(pid, "CANCELED", amount, brand)
 	voided["card_details"]["status"] = "VOIDED"
 	return {
@@ -184,7 +197,7 @@ write(
 )
 
 
-def refund(payment_id, amount, rid):
+def refund(payment_id: str, amount: int, rid: str) -> Json:
 	return {
 		"method": "POST",
 		"path": "/v2/refunds",
@@ -249,19 +262,19 @@ write(
 
 
 # frappe-auction holds (Authorize at Bid): authorise only, complete later for at most that, or cancel.
-def hold(source, amount, response, *, status=200):
+def hold(source: str, amount: int, response: Json, *, status: int = 200) -> Json:
 	request = create(source, amount, split=True)
 	request["reference_id"] = "bid-1"
 	request["note"] = "Held for your bid on Booster box"
 	request["delay_action"] = "CANCEL"
 	request["delay_duration"] = "P6D"
-	exchange = {"method": "POST", "path": "/v2/payments", "request": request, "response": response}
+	exchange: Json = {"method": "POST", "path": "/v2/payments", "request": request, "response": response}
 	if status != 200:
 		exchange["status"] = status
 	return exchange
 
 
-def fetch(pid, amount):
+def fetch(pid: str, amount: int) -> Json:
 	return {
 		"method": "GET",
 		"path": f"/v2/payments/{pid}",
@@ -356,7 +369,7 @@ write(
 )
 
 
-def check():
+def check() -> int:
 	"""The committed fixtures are exactly what this writes: none edited by hand, none missing or extra."""
 	have = {path.name: path.read_text() for path in OUT.glob("*.json")}
 	drift = sorted(name for name in FIXTURES.keys() | have.keys() if FIXTURES.get(name) != have.get(name))
@@ -366,7 +379,7 @@ def check():
 	return 1 if drift else 0
 
 
-def main():
+def main() -> int:
 	if sys.argv[1:] == ["--check"]:
 		return check()
 	OUT.mkdir(parents=True, exist_ok=True)

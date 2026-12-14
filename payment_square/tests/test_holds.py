@@ -15,14 +15,14 @@ from payment_square.tests.replay import Replay
 
 GATEWAY = "_Test Square Holds"
 PAYER = "buyer@example.com"
-CALLS = []
+CALLS: list[tuple[str, str, str]] = []
 
 
-def record_authorized(docname, reference):
+def record_authorized(docname: str, reference: str) -> None:
 	CALLS.append(("authorized", docname, reference))
 
 
-def record_failed(docname, reason):
+def record_failed(docname: str, reason: str) -> None:
 	CALLS.append(("failed", docname, reason))
 
 
@@ -59,12 +59,12 @@ class TestHolds(FrappeTestCase):
 		frappe.set_user("Administrator")
 		frappe.db.rollback()
 
-	def square(self, *fixtures):
+	def square(self, *fixtures: str) -> Replay:
 		self.replay = Replay.of(*fixtures)
 		square_client.transport = self.replay
 		return self.replay
 
-	def start(self):
+	def start(self) -> str:
 		url = self.settings.get_hold_url(
 			amount=50.0,
 			currency="USD",

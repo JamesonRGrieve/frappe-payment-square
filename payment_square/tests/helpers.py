@@ -6,22 +6,28 @@ import base64
 import hashlib
 import hmac
 import json
+from types import ModuleType
+from typing import TYPE_CHECKING, Any
+from unittest import TestCase
 
 import frappe
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request
 
+if TYPE_CHECKING:
+	from payment_square.payment_square.doctype.square_settings.square_settings import SquareSettings
+
 SIGNATURE_HEADER = "x-square-hmacsha256-signature"
 
 
-def ensure_settings(name, **fields):
+def ensure_settings(name: str, **fields: str) -> SquareSettings:
 	"""Square Settings ``name`` (made with ``fields`` the first time)."""
 	if not frappe.db.exists("Square Settings", name):
 		frappe.get_doc({"doctype": "Square Settings", "gateway_name": name, **fields}).insert()
 	return frappe.get_doc("Square Settings", name)
 
 
-def page_context(test, page, **form):
+def page_context(test: TestCase, page: ModuleType, **form: str) -> frappe._dict:
 	"""``page.get_context`` for a request with query ``form``; the request's form, response and flags are put
 	back afterwards."""
 	saved = frappe.local.form_dict, frappe.local.response, frappe.local.flags.redirect_location
@@ -29,7 +35,7 @@ def page_context(test, page, **form):
 	frappe.local.response = frappe._dict()
 	frappe.local.flags.redirect_location = None
 
-	def restore():
+	def restore() -> None:
 		frappe.local.form_dict, frappe.local.response, frappe.local.flags.redirect_location = saved
 
 	test.addCleanup(restore)
@@ -38,18 +44,18 @@ def page_context(test, page, **form):
 	return context
 
 
-def signature(key, url, raw):
+def signature(key: str, url: str, raw: str) -> str:
 	"""Square's webhook signature: base64(HMAC-SHA256(key, notification URL + raw body))."""
 	return base64.b64encode(hmac.new(key.encode(), (url + raw).encode(), hashlib.sha256).digest()).decode()
 
 
-def webhook_request(test, event, gateway, key=None):
+def webhook_request(test: TestCase, event: dict[str, Any], gateway: str, key: str | None = None) -> None:
 	"""Makes the current request Square's POST of ``event`` to ``gateway``, signed with ``key`` over the webhook
 	URL its Square Settings build under this very request (as Square signs the URL it was given), or with a
 	signature that matches nothing when ``key`` is None; the request is put back afterwards."""
 	raw = json.dumps(event)
 
-	def install(headers):
+	def install(headers: dict[str, str]) -> None:
 		frappe.local.request = Request(
 			EnvironBuilder(
 				method="POST", data=raw, headers={"Content-Type": "application/json", **headers}

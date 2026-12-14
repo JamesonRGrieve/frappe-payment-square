@@ -9,16 +9,19 @@ In a recorded request, the string ``"<any>"`` matches any value (idempotency key
 
 import json
 from pathlib import Path
+from typing import Any, Self
+
+from payment_square import square_client
 
 ANY = "<any>"
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-def load(name):
+def load(name: str) -> dict[str, Any]:
 	return json.loads((FIXTURES / f"{name}.json").read_text())
 
 
-def matches(expected, actual):
+def matches(expected: object, actual: object) -> bool:
 	if expected == ANY:
 		return True
 	if isinstance(expected, dict):
@@ -37,43 +40,59 @@ def matches(expected, actual):
 
 
 class Response:
-	def __init__(self, status, body):
+	def __init__(self, status: int, body: Any) -> None:
 		self.status_code = status
 		self._body = body
 		self.content = json.dumps(body).encode() if body is not None else b""
 
-	def json(self):
+	def json(self) -> Any:
 		return self._body
 
 
 class Replay:
 	"""A transport (``requests.request``'s signature) serving recorded exchanges, each at most once."""
 
-	def __init__(self, *exchanges):
+	def __init__(self, *exchanges: dict[str, Any]) -> None:
 		self.pending = [dict(e) for e in exchanges]
-		self.sent = []
 
 	@classmethod
-	def of(cls, *fixture_names):
+	def of(cls, *fixture_names: str) -> Self:
 		return cls(*(e for name in fixture_names for e in load(name)["exchanges"]))
 
-	def __call__(self, method, url, json=None, headers=None, timeout=None):
+	def __call__(
+		self,
+		method: str,
+		url: str,
+		*,
+		json: square_client.Json | None = None,
+		headers: dict[str, str] | None = None,
+		timeout: float | None = None,
+	) -> Response:
 		"""``requests.request``'s signature, as square_client calls it (JSON bodies, no query string)."""
 		assert timeout, "every Square call is bounded by a timeout"
-		params = None
 		path = "/" + url.split("/", 3)[3]
-		call = {"method": method, "path": path, "request": json, "params": params}
-		self.sent.append(call)
+		call = {"method": method, "path": path, "request": json}
 		for index, exchange in enumerate(self.pending):
 			if (
 				exchange["method"] == method
 				and exchange["path"] == path
-				and matches(exchange.get("params"), params)
 				and matches(exchange.get("request"), json)
 			):
 				del self.pending[index]
 				return Response(exchange.get("status", 200), exchange["response"])
 		raise AssertionError(f"Unexpected Square call: {call}")
 
-	def assert_done(self):
+	def assert_done(self) -> None:
 		assert not self.pending, f"Square calls expected but never made: {self.pending}"
+
+
+def unreachable(
+	method: str,
+	url: str,
+	*,
+	json: square_client.Json | None = None,
+	headers: dict[str, str] | None = None,
+	timeout: float | None = None,
+) -> Response:
+	"""A transport for a network that never reaches Square."""
+	raise ConnectionError("network unreachable")

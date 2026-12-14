@@ -8,6 +8,7 @@ doesn't reach Square, the order hook, Square's signed webhook, a guest settled w
 the request unpaid, and the checkout page."""
 
 import json
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 import frappe
@@ -20,7 +21,10 @@ from frappe.utils import fmt_money
 from payment_square import api, checkout, square_client
 from payment_square.templates.pages import square_checkout as checkout_page
 from payment_square.tests import helpers
-from payment_square.tests.replay import Replay, load
+from payment_square.tests.replay import Replay, Response, load
+
+if TYPE_CHECKING:
+	from erpnext.accounts.doctype.payment_request.payment_request import PaymentRequest
 
 GATEWAY = "_Test Square Checkout"
 COMPANY = "_Test Company 1"
@@ -31,15 +35,15 @@ EMAIL = "buyer@example.com"
 WEBHOOK_KEY = "test-signature-key"
 
 
-def no_order(gateway, payment_request):
+def no_order(gateway: object, payment_request: PaymentRequest) -> str | None:
 	return None
 
 
-def an_order(gateway, payment_request):
+def an_order(gateway: object, payment_request: PaymentRequest) -> str | None:
 	return "SQ-ORD-9"
 
 
-def ensure_liability_account():
+def ensure_liability_account() -> None:
 	if frappe.db.exists("Account", LIABILITY):
 		return
 	parent = frappe.db.get_value(
@@ -105,7 +109,7 @@ class TestCheckout(ERPNextTestSuite):
 		checkout.square_order_id = self.order_hook
 		frappe.db.rollback()
 
-	def payment_request(self):
+	def payment_request(self) -> PaymentRequest:
 		from erpnext.accounts.doctype.payment_request.payment_request import make_payment_request
 		from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 
@@ -130,12 +134,12 @@ class TestCheckout(ERPNextTestSuite):
 		self.assertEqual((request.grand_total, request.currency), (30, "USD"))
 		return request
 
-	def square(self, *fixtures):
+	def square(self, *fixtures: str) -> Replay:
 		self.replay = Replay.of(*fixtures)
 		square_client.transport = self.replay
 		return self.replay
 
-	def entries(self):
+	def entries(self) -> list[tuple[Any, ...]]:
 		"""(paid_to, mode of payment, amount) of each Payment Entry made for the request."""
 		names = frappe.get_all(
 			"Payment Entry Reference",
@@ -147,7 +151,7 @@ class TestCheckout(ERPNextTestSuite):
 			for name in set(names)
 		)
 
-	def status(self):
+	def status(self) -> str:
 		return frappe.db.get_value("Payment Request", self.request.name, "status")
 
 	def test_a_card_pays_the_whole_request(self) -> None:
@@ -279,7 +283,14 @@ class TestCheckout(ERPNextTestSuite):
 		# The needs_card exchanges, with the network down when the gift card authorisation is cancelled.
 		replay = Replay(*(e for e in load("needs_card")["exchanges"] if not e["path"].endswith("/cancel")))
 
-		def transport(method, url, json=None, headers=None, timeout=None):
+		def transport(
+			method: str,
+			url: str,
+			*,
+			json: square_client.Json | None = None,
+			headers: dict[str, str] | None = None,
+			timeout: float | None = None,
+		) -> Response:
 			if url.endswith("/cancel"):
 				raise ConnectionError("network unreachable")
 			return replay(method, url, json=json, headers=headers, timeout=timeout)
@@ -295,17 +306,17 @@ class TestCheckout(ERPNextTestSuite):
 		with mock.patch.object(frappe, "get_hooks", return_value=hooks):
 			self.assertEqual(self.order_hook(frappe._dict(gateway_name=GATEWAY), self.request), "SQ-ORD-9")
 
-	def webhook(self, event, signed=True):
+	def webhook(self, event: dict[str, Any], signed: bool = True) -> dict[str, bool]:
 		settings = frappe.get_doc("Square Settings", GATEWAY)
 		settings.webhook_signature_key = WEBHOOK_KEY
 		settings.save()
 		helpers.webhook_request(self, event, GATEWAY, WEBHOOK_KEY if signed else None)
 		return api.webhook(GATEWAY)
 
-	def last_webhook(self):
+	def last_webhook(self) -> tuple[Any, Any]:
 		return frappe.db.get_value("Square Settings", GATEWAY, ["last_webhook_received", "last_webhook_type"])
 
-	def completed(self, brand="VISA", amount=3000):
+	def completed(self, brand: str = "VISA", amount: int = 3000) -> dict[str, Any]:
 		payment = {
 			"id": "CPW",
 			"status": "COMPLETED",
