@@ -10,9 +10,10 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any
 from unittest import TestCase
 
-import frappe
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request
+
+import frappe
 
 if TYPE_CHECKING:
 	from payment_square.payment_square.doctype.square_settings.square_settings import SquareSettings
