@@ -16,11 +16,17 @@ frappe-square-sync recognises (and skips) them."""
 
 from dataclasses import dataclass, field
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 import frappe
 from frappe.integrations.utils import create_request_log
 
 from payment_square import square_client
+
+if TYPE_CHECKING:
+	from erpnext.accounts.doctype.payment_request.payment_request import PaymentRequest
+
+	from payment_square.payment_square.doctype.square_settings.square_settings import SquareSettings
 
 SERVICE_NAME = "Square"
 ORDER_HOOK = "square_payment_order"
@@ -35,16 +41,16 @@ class Checkout:
 	``remaining`` is due by card) or ``failed``."""
 
 	status: str
-	payment_ids: list = field(default_factory=list)
+	payment_ids: list[str] = field(default_factory=list[str])
 	gift_card_amount: Decimal = Decimal(0)
 	card_amount: Decimal = Decimal(0)
 	remaining: Decimal = Decimal(0)
 
 	@property
-	def completed(self):
+	def completed(self) -> bool:
 		return self.status == "completed"
 
-	def payments(self):
+	def payments(self) -> list[dict[str, str]]:
 		"""Each payment taken and its amount (gift card first), for refunds."""
 		amounts = [a for a in (self.gift_card_amount, self.card_amount) if a]
 		return [
@@ -53,7 +59,7 @@ class Checkout:
 		]
 
 
-def square_order_id(settings, payment_request):
+def square_order_id(settings: SquareSettings, payment_request: PaymentRequest) -> str | None:
 	"""The Square order to take the payment against, from the first ``square_payment_order`` hook that
 	returns one (frappe-square-sync creates it), or None."""
 	for method in frappe.get_hooks(ORDER_HOOK):
@@ -66,14 +72,22 @@ def square_order_id(settings, payment_request):
 class Charge:
 	"""One charge attempt for ``payment_request`` with ``settings`` (a Square Settings)."""
 
-	def __init__(self, settings, payment_request):
+	def __init__(self, settings: SquareSettings, payment_request: PaymentRequest) -> None:
 		self.settings, self.request = settings, payment_request
 		self.amount = Decimal(str(payment_request.grand_total))
 		self.currency = payment_request.currency
 		self.token = settings.get_password("access_token")
-		self.approved = []  # payment ids authorised and not yet completed
+		self.approved: list[str] = []  # payment ids authorised and not yet completed
 
-	def body(self, source_id, amount, *, order_id, split, gift_card=False):
+	def body(
+		self,
+		source_id: str | None,
+		amount: Decimal,
+		*,
+		order_id: str | None,
+		split: bool,
+		gift_card: bool = False,
+	) -> square_client.Json:
 		return square_client.payment_body(
 			source_id,
 			amount,
@@ -87,13 +101,13 @@ class Charge:
 			gift_card=gift_card,
 		)
 
-	def create(self, body):
+	def create(self, body: square_client.Json) -> square_client.Json:
 		payment = square_client.create_payment(self.settings.environment, self.token, body)
 		if payment.get("status") == APPROVED:
 			self.approved.append(payment["id"])
 		return payment
 
-	def release(self):
+	def release(self) -> None:
 		"""Cancel every authorisation still held (the buyer pays nothing for an unpaid request)."""
 		for payment_id in self.approved:
 			try:
@@ -104,7 +118,7 @@ class Charge:
 				)
 		self.approved = []
 
-	def finish(self, order_id):
+	def finish(self, order_id: str | None) -> None:
 		"""Capture what is held: pay the order with all of it, or complete each payment."""
 		if order_id:
 			square_client.pay_order(self.settings.environment, self.token, order_id, self.approved)
@@ -113,7 +127,7 @@ class Charge:
 				square_client.complete_payment(self.settings.environment, self.token, payment_id)
 		self.approved = []
 
-	def run(self, source_id=None, gift_card_source_id=None):
+	def run(self, source_id: str | None = None, gift_card_source_id: str | None = None) -> Checkout:
 		order_id = square_order_id(self.settings, self.request)
 		if not gift_card_source_id:
 			payment = self.create(self.body(source_id, self.amount, order_id=order_id, split=False))
@@ -142,7 +156,12 @@ class Charge:
 		)
 
 
-def charge(settings, payment_request, source_id=None, gift_card_source_id=None):
+def charge(
+	settings: SquareSettings,
+	payment_request: PaymentRequest,
+	source_id: str | None = None,
+	gift_card_source_id: str | None = None,
+) -> Checkout:
 	"""Take ``payment_request``'s own amount (never a client value), logged as an Integration Request."""
 	settings.validate_transaction_currency(payment_request.currency)
 	log = create_request_log(

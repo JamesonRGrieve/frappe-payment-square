@@ -34,6 +34,29 @@ def create_payment_gateway(gateway, settings, controller):
 
 
 class SquareSettings(Document):
+	# begin: auto-generated types
+	# This code is auto-generated. Do not modify anything in this block.
+
+	from typing import TYPE_CHECKING
+
+	if TYPE_CHECKING:
+		from frappe.types import DF
+
+		accept_gift_cards: DF.Check
+		access_token: DF.Password
+		application_id: DF.Data
+		connection_status: DF.Data | None
+		connection_tested_on: DF.Datetime | None
+		environment: DF.Literal["Sandbox", "Production"]
+		gateway_name: DF.Data
+		gift_card_liability_account: DF.Link | None
+		gift_card_mode_of_payment: DF.Link | None
+		last_webhook_received: DF.Datetime | None
+		last_webhook_type: DF.Data | None
+		location_id: DF.Data
+		webhook_signature_key: DF.Password | None
+	# end: auto-generated types
+
 	def on_update(self):
 		gateway = GATEWAY_PREFIX + self.gateway_name
 		create_payment_gateway(gateway, settings="Square Settings", controller=self.gateway_name)
@@ -46,7 +69,7 @@ class SquareSettings(Document):
 		return get_url(f"/api/method/payment_square.api.webhook?{urlencode({'gateway': self.gateway_name})}")
 
 	@frappe.whitelist()
-	def test_connection(self):
+	def test_connection(self) -> str:
 		"""Square's read-only RetrieveLocation for this account's location, which proves the access token, the
 		environment and the location id together; the result is kept on the record."""
 		try:

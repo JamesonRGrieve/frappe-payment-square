@@ -24,7 +24,7 @@ GATEWAY = "_Test Square"
 
 
 class TestSquareClient(FrappeTestCase):
-	def test_signature_square_vectors(self):
+	def test_signature_square_vectors(self) -> None:
 		self.assertTrue(square_client.is_valid_signature(KEY, URL, BODY, HEADER))
 		self.assertTrue(
 			square_client.is_valid_signature(
@@ -35,14 +35,14 @@ class TestSquareClient(FrappeTestCase):
 			)
 		)
 
-	def test_signature_rejects_any_mismatch(self):
+	def test_signature_rejects_any_mismatch(self) -> None:
 		self.assertFalse(square_client.is_valid_signature(KEY, URL + "x", BODY, HEADER))
 		self.assertFalse(square_client.is_valid_signature("MCmhFRxGX82xMwg5FsaoQA", URL, BODY, HEADER))
 		self.assertFalse(square_client.is_valid_signature(KEY, URL, BODY.replace("07-13", "06-13"), HEADER))
 		self.assertFalse(square_client.is_valid_signature(KEY, URL, BODY, None))
 		self.assertFalse(square_client.is_valid_signature("", URL, BODY, HEADER))
 
-	def test_minor_units(self):
+	def test_minor_units(self) -> None:
 		self.assertEqual(square_client.to_minor_units("12.34", "CAD"), 1234)
 		self.assertEqual(square_client.to_minor_units(0.1 + 0.2, "usd"), 30)
 		self.assertEqual(square_client.to_minor_units("10.005", "CAD"), 1001)
@@ -51,13 +51,13 @@ class TestSquareClient(FrappeTestCase):
 			with self.assertRaises(ValueError):
 				square_client.to_minor_units(bad, "CAD")
 
-	def test_idempotency_key_stable_and_bounded(self):
+	def test_idempotency_key_stable_and_bounded(self) -> None:
 		a = square_client.idempotency_key("ACC-PRQ-2026-00001", "cnon:abc")
 		self.assertEqual(a, square_client.idempotency_key("ACC-PRQ-2026-00001", "cnon:abc"))
 		self.assertNotEqual(a, square_client.idempotency_key("ACC-PRQ-2026-00001", "cnon:abd"))
 		self.assertLessEqual(len(a), square_client.IDEMPOTENCY_KEY_MAX)
 
-	def test_payment_body(self):
+	def test_payment_body(self) -> None:
 		body = square_client.payment_body(
 			"cnon:tok",
 			"25.50",
@@ -79,7 +79,7 @@ class TestSquareClient(FrappeTestCase):
 			square_client.REFERENCE_ID_MAX,
 		)
 
-	def test_refund_body(self):
+	def test_refund_body(self) -> None:
 		body = square_client.refund_body("PAY1", "10", "CAD", "customer request")
 		self.assertEqual(body["payment_id"], "PAY1")
 		self.assertEqual(body["amount_money"], {"amount": 1000, "currency": "CAD"})
@@ -89,7 +89,7 @@ class TestSquareClient(FrappeTestCase):
 
 
 class TestSquareSettings(FrappeTestCase):
-	def setUp(self):
+	def setUp(self) -> None:
 		frappe.set_user("Administrator")
 		ensure_settings(
 			GATEWAY,
@@ -99,11 +99,11 @@ class TestSquareSettings(FrappeTestCase):
 			access_token="EAAAtest",
 		)
 
-	def tearDown(self):
+	def tearDown(self) -> None:
 		square_client.transport = square_client.requests.request
 		frappe.db.rollback()
 
-	def test_webhook_url_is_built_from_the_site_and_the_gateway_name(self):
+	def test_webhook_url_is_built_from_the_site_and_the_gateway_name(self) -> None:
 		settings = frappe.get_doc("Square Settings", GATEWAY)
 		expected = get_url("/api/method/payment_square.api.webhook?gateway=_Test+Square")
 		self.assertEqual(settings.webhook_url, expected)
@@ -121,24 +121,24 @@ class TestSquareSettings(FrappeTestCase):
 		self.assertIsNotNone(tested_on)
 		return status
 
-	def test_a_connection_test_square_answers_is_connected(self):
+	def test_a_connection_test_square_answers_is_connected(self) -> None:
 		replay = Replay.of("location")
 		self.assertEqual(self.connection(replay), "Connected")
 		replay.assert_done()
 
-	def test_a_connection_test_square_refuses_is_failed(self):
+	def test_a_connection_test_square_refuses_is_failed(self) -> None:
 		self.assertEqual(
 			self.connection(Replay.of("location_unauthorized")),
 			"Failed: Square /v2/locations/LTEST failed with HTTP 401",
 		)
 
-	def test_a_connection_test_that_cannot_reach_square_is_failed(self):
+	def test_a_connection_test_that_cannot_reach_square_is_failed(self) -> None:
 		def unreachable(*args, **kwargs):
 			raise ConnectionError("network unreachable")
 
 		self.assertEqual(self.connection(unreachable), "Failed: network unreachable")
 
-	def test_save_registers_payment_gateway(self):
+	def test_save_registers_payment_gateway(self) -> None:
 		self.assertEqual(
 			frappe.db.get_value(
 				"Payment Gateway", "Square-" + GATEWAY, ["gateway_settings", "gateway_controller"]
@@ -146,28 +146,28 @@ class TestSquareSettings(FrappeTestCase):
 			("Square Settings", GATEWAY),
 		)
 
-	def test_payment_url_targets_checkout_page(self):
+	def test_payment_url_targets_checkout_page(self) -> None:
 		url = frappe.get_doc("Square Settings", GATEWAY).get_payment_url(
 			reference_doctype="Payment Request", reference_docname="ACC-PRQ-1"
 		)
 		self.assertIn("/square_checkout?", url)
 		self.assertIn("reference_docname=ACC-PRQ-1", url)
 
-	def test_currency_validation(self):
+	def test_currency_validation(self) -> None:
 		settings = frappe.get_doc("Square Settings", GATEWAY)
 		settings.validate_transaction_currency("CAD")
 		with self.assertRaises(frappe.ValidationError):
 			settings.validate_transaction_currency("INR")
 
-	def test_access_token_is_stored_encrypted(self):
+	def test_access_token_is_stored_encrypted(self) -> None:
 		raw = frappe.db.get_value("Square Settings", GATEWAY, "access_token")
 		self.assertNotEqual(raw, "EAAAtest")
 		self.assertEqual(frappe.get_doc("Square Settings", GATEWAY).get_password("access_token"), "EAAAtest")
 
-	def test_missing_payment_request_is_404(self):
+	def test_missing_payment_request_is_404(self) -> None:
 		with self.assertRaises(frappe.DoesNotExistError):
 			payable_request("ACC-PRQ-DOES-NOT-EXIST")
 
-	def test_saving_again_keeps_one_payment_gateway(self):
+	def test_saving_again_keeps_one_payment_gateway(self) -> None:
 		frappe.get_doc("Square Settings", GATEWAY).save()
 		self.assertEqual(frappe.db.count("Payment Gateway", {"gateway": "Square-" + GATEWAY}), 1)

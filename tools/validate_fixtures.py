@@ -9,9 +9,11 @@ event body against its event schema. A fixture can't invent a field, an operatio
 
 from __future__ import annotations
 
+import http.client
 import json
 import sys
-import urllib.request
+import urllib.parse
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
@@ -29,10 +31,27 @@ SPEC_CACHE = ROOT / ".cache" / "specs" / "connect-api-2026-09-16.json"
 FETCH_TIMEOUT_SECONDS = 120
 
 
+def fetch_https(url: str) -> bytes:
+	"""GET an https URL. http.client's HTTPSConnection can speak nothing else, so no file: or other scheme
+	can be opened."""
+	parts = urllib.parse.urlsplit(url)
+	if parts.scheme != "https" or not parts.hostname:
+		raise ValueError(f"Not an https URL: {url}")
+	connection = http.client.HTTPSConnection(parts.hostname, parts.port, timeout=FETCH_TIMEOUT_SECONDS)
+	try:
+		connection.request("GET", parts.path + (f"?{parts.query}" if parts.query else ""))
+		response = connection.getresponse()
+		body = response.read()
+	finally:
+		connection.close()
+	if response.status != HTTPStatus.OK:
+		raise OSError(f"{url}: HTTP {response.status}")
+	return body
+
+
 def spec_document() -> dict[str, Any]:
 	if not SPEC_CACHE.is_file():
-		with urllib.request.urlopen(SPEC_URL, timeout=FETCH_TIMEOUT_SECONDS) as response:  # noqa: S310 - pinned https URL
-			body = response.read()
+		body = fetch_https(SPEC_URL)
 		SPEC_CACHE.parent.mkdir(parents=True, exist_ok=True)
 		SPEC_CACHE.write_bytes(body)
 	document = json.loads(SPEC_CACHE.read_text())

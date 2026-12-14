@@ -8,6 +8,8 @@ What a Square gift card paid is booked first, as its own Payment Entry to the gi
 spends a balance the store already owes, it isn't money received); the rest then settles as usual."""
 
 import json
+from decimal import Decimal
+from typing import TYPE_CHECKING
 
 import frappe
 from frappe import _
@@ -17,12 +19,18 @@ from payment_square import square_client
 from payment_square.checkout import GIFT_CARD_BRAND
 from payment_square.payment_square.doctype.square_settings.square_settings import GATEWAY_PREFIX
 
+if TYPE_CHECKING:
+	from erpnext.accounts.doctype.payment_entry.payment_entry import PaymentEntry
+	from erpnext.accounts.doctype.payment_request.payment_request import PaymentRequest
+
+	from payment_square.payment_square.doctype.square_settings.square_settings import SquareSettings
+
 PAYABLE_STATUSES = ("Requested", "Initiated", "Partially Paid")
 SUCCESS_PAGE = "payment-success"
 FAILED_PAGE = "payment-failed"
 
 
-def payable_request(name):
+def payable_request(name: str) -> tuple[PaymentRequest, SquareSettings]:
 	"""The submitted, unpaid Payment Request ``name`` and its Square Settings, or a 404/validation error."""
 	if not frappe.db.exists("Payment Request", name):
 		raise frappe.DoesNotExistError
@@ -36,7 +44,9 @@ def payable_request(name):
 	return request, frappe.get_doc("Square Settings", controller)
 
 
-def book_gift_card_part(request, settings, amount):
+def book_gift_card_part(
+	request: PaymentRequest, settings: SquareSettings | None, amount: Decimal
+) -> PaymentEntry:
 	"""A Payment Entry for the part of ``request`` a Square gift card paid: to the gift card liability
 	account, with the gift card mode of payment. It leaves the rest of the request outstanding."""
 	outstanding = request.outstanding_amount
@@ -54,7 +64,9 @@ def book_gift_card_part(request, settings, amount):
 	return entry
 
 
-def settle(request, settings=None, gift_card_amount=0):
+def settle(
+	request: PaymentRequest, settings: SquareSettings | None = None, gift_card_amount: Decimal = Decimal(0)
+) -> str | None:
 	"""Mark ``request`` paid after a completed Square payment; returns where to send the buyer."""
 	if gift_card_amount:
 		user = frappe.session.user
@@ -76,7 +88,9 @@ def settle(request, settings=None, gift_card_amount=0):
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
-def make_payment(payment_request, source_id=None, gift_card_source_id=None):
+def make_payment(
+	payment_request: str, source_id: str | None = None, gift_card_source_id: str | None = None
+) -> dict[str, object]:
 	"""Charge Payment Request ``payment_request`` with the Web Payments SDK token(s): a card
 	``source_id``, a Square gift card ``gift_card_source_id``, or both. When the gift card covers only
 	part and there is no card, nothing is taken and the buyer is asked for a card for the rest."""
@@ -101,7 +115,7 @@ def make_payment(payment_request, source_id=None, gift_card_source_id=None):
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
-def webhook(gateway):
+def webhook(gateway: str) -> dict[str, bool]:
 	"""Square webhook (``?gateway=<gateway name>``): settles a completed payment the browser never
 	reported back (closed tab, network loss). Unsigned or mis-signed calls are rejected."""
 	settings = frappe.get_doc("Square Settings", gateway)
@@ -139,7 +153,7 @@ def webhook(gateway):
 	return {"ok": True}
 
 
-def is_whole_card_payment(payment, request):
+def is_whole_card_payment(payment: square_client.Json, request: PaymentRequest) -> bool:
 	"""A completed card payment of the request's whole amount (not a gift card, not part of a split)."""
 	brand = ((payment.get("card_details") or {}).get("card") or {}).get("card_brand")
 	whole = square_client.to_minor_units(request.grand_total, request.currency)
@@ -147,7 +161,7 @@ def is_whole_card_payment(payment, request):
 
 
 @frappe.whitelist(methods=["POST"])
-def refund(payment_request, reason=""):
+def refund(payment_request: str, reason: str = "") -> dict[str, object]:
 	"""Refund the Square payment that paid ``payment_request`` in full (Accounts Manager only). The
 	accounting reversal (a return Payment Entry) stays a deliberate manual step in ERPNext."""
 	frappe.only_for(("Accounts Manager", "System Manager"))
@@ -185,7 +199,7 @@ def refund(payment_request, reason=""):
 
 
 @frappe.whitelist(methods=["POST"])
-def authorize_hold(request, source_id):
+def authorize_hold(request: str, source_id: str) -> dict[str, object]:
 	"""The hold page tokenised the buyer's card: authorise the hold request's own amount (never a client value)."""
 	from payment_square import holds
 

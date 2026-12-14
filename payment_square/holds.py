@@ -7,6 +7,7 @@ Each hold is an Integration Request (service ``Square Hold``) holding what the c
 currency, payer, the document it is for, and the dotted paths to call once Square approves or refuses it."""
 
 from decimal import Decimal
+from typing import TYPE_CHECKING, Any, TypedDict, Unpack
 
 import frappe
 from frappe import _
@@ -15,11 +16,31 @@ from frappe.utils import get_url
 
 from payment_square import square_client
 
+if TYPE_CHECKING:
+	from frappe.integrations.doctype.integration_request.integration_request import IntegrationRequest
+
+	from payment_square.payment_square.doctype.square_settings.square_settings import SquareSettings
+
 SERVICE_NAME = "Square Hold"
 APPROVED = "APPROVED"
 
 
-def start(settings, **request):
+class HoldRequest(TypedDict):
+	"""What frappe-auction's ``get_hold_url`` passes, by keyword (its ``auction/holds.py`` contract)."""
+
+	amount: square_client.Amount
+	currency: str
+	title: str
+	description: str
+	payer_email: str
+	reference_doctype: str
+	reference_docname: str
+	on_authorized: str
+	on_failed: str
+	return_url: str
+
+
+def start(settings: SquareSettings, **request: Unpack[HoldRequest]) -> str:
 	"""Records a hold request and returns the page where the buyer authorises it."""
 	# The request's data names what the hold is for; the link is set too when that DocType exists on this site.
 	linked = frappe.db.exists("DocType", request["reference_doctype"])
@@ -32,7 +53,7 @@ def start(settings, **request):
 	return get_url(f"/square_hold?request={log.name}")
 
 
-def pending(request_name, user):
+def pending(request_name: str, user: str) -> tuple[IntegrationRequest, dict[str, Any], SquareSettings]:
 	"""The hold request `user` may authorise now, and its gateway settings."""
 	log = frappe.get_doc("Integration Request", request_name)
 	if log.integration_request_service != SERVICE_NAME:
@@ -43,7 +64,7 @@ def pending(request_name, user):
 	return log, data, frappe.get_doc("Square Settings", data["gateway_settings"])
 
 
-def authorize(request_name, source_id, user):
+def authorize(request_name: str, source_id: str, user: str) -> dict[str, object]:
 	"""Authorises the request's amount on the buyer's tokenised card, then tells the caller."""
 	log, data, settings = pending(request_name, user)
 	if log.status != "Queued":
@@ -88,11 +109,11 @@ def authorize(request_name, source_id, user):
 	}
 
 
-def release(settings, payment_id):
+def release(settings: SquareSettings, payment_id: str) -> None:
 	square_client.cancel_payment(settings.environment, settings.get_password("access_token"), payment_id)
 
 
-def capture(settings, payment_id, amount, currency):
+def capture(settings: SquareSettings, payment_id: str, amount: square_client.Amount, currency: str) -> str:
 	"""Completes a held payment for `amount`, lowering it first when less than was authorised."""
 	token = settings.get_password("access_token")
 	held = square_client.get_payment(settings.environment, token, payment_id)

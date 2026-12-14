@@ -59,7 +59,7 @@ def ensure_liability_account():
 
 
 class TestCheckout(ERPNextTestSuite):
-	def setUp(self):
+	def setUp(self) -> None:
 		frappe.set_user("Administrator")
 		ensure_liability_account()
 		if not frappe.db.exists("Mode of Payment", GIFT_MODE):
@@ -100,7 +100,7 @@ class TestCheckout(ERPNextTestSuite):
 		self.replay = None
 		self.order_hook = checkout.square_order_id
 
-	def tearDown(self):
+	def tearDown(self) -> None:
 		square_client.transport = square_client.requests.request
 		checkout.square_order_id = self.order_hook
 		frappe.db.rollback()
@@ -150,7 +150,7 @@ class TestCheckout(ERPNextTestSuite):
 	def status(self):
 		return frappe.db.get_value("Payment Request", self.request.name, "status")
 
-	def test_a_card_pays_the_whole_request(self):
+	def test_a_card_pays_the_whole_request(self) -> None:
 		self.square("card_only")
 		result = api.make_payment(self.request.name, source_id="cnon:card")
 		self.replay.assert_done()
@@ -158,14 +158,14 @@ class TestCheckout(ERPNextTestSuite):
 		self.assertEqual(self.status(), "Paid")
 		self.assertEqual([(paid_to, amount) for paid_to, _m, amount in self.entries()], [(BANK, 30)])
 
-	def test_a_gift_card_alone_is_booked_to_the_liability(self):
+	def test_a_gift_card_alone_is_booked_to_the_liability(self) -> None:
 		self.square("gift_card_whole")
 		api.make_payment(self.request.name, gift_card_source_id="gftc:whole")
 		self.replay.assert_done()
 		self.assertEqual(self.status(), "Paid")
 		self.assertEqual(self.entries(), [(LIABILITY, GIFT_MODE, 30)])
 
-	def test_a_split_books_each_part_and_refunds_each_part(self):
+	def test_a_split_books_each_part_and_refunds_each_part(self) -> None:
 		self.square("split")
 		api.make_payment(self.request.name, source_id="cnon:rest", gift_card_source_id="gftc:part")
 		self.replay.assert_done()
@@ -183,7 +183,7 @@ class TestCheckout(ERPNextTestSuite):
 		self.replay.assert_done()
 		self.assertEqual([r["id"] for r in result["refunds"]], ["RF-G", "RF-C"])
 
-	def test_with_a_square_order_both_payments_are_paid_onto_it(self):
+	def test_with_a_square_order_both_payments_are_paid_onto_it(self) -> None:
 		# The square_payment_order hook (frappe-square-sync) returned the webshop order's Square id.
 		checkout.square_order_id = lambda settings, request: "SQ-ORD-1"
 		self.square("split_with_order")
@@ -191,7 +191,7 @@ class TestCheckout(ERPNextTestSuite):
 		self.replay.assert_done()
 		self.assertEqual(self.status(), "Paid")
 
-	def test_a_gift_card_short_of_the_total_asks_for_a_card_and_takes_nothing(self):
+	def test_a_gift_card_short_of_the_total_asks_for_a_card_and_takes_nothing(self) -> None:
 		self.square("needs_card")
 		result = api.make_payment(self.request.name, gift_card_source_id="gftc:part")
 		self.replay.assert_done()
@@ -200,7 +200,7 @@ class TestCheckout(ERPNextTestSuite):
 		self.assertEqual(self.status(), "Requested")
 		self.assertEqual(self.entries(), [])
 
-	def test_a_declined_card_cancels_the_gift_card_authorisation(self):
+	def test_a_declined_card_cancels_the_gift_card_authorisation(self) -> None:
 		self.square("card_declined")
 		result = api.make_payment(
 			self.request.name, source_id="cnon:declined", gift_card_source_id="gftc:part"
@@ -209,12 +209,12 @@ class TestCheckout(ERPNextTestSuite):
 		self.assertEqual(result["redirect_to"], api.FAILED_PAGE)
 		self.assertEqual(self.entries(), [])
 
-	def test_gift_cards_must_be_switched_on(self):
+	def test_gift_cards_must_be_switched_on(self) -> None:
 		frappe.db.set_value("Square Settings", GATEWAY, "accept_gift_cards", 0)
 		with self.assertRaises(frappe.ValidationError):
 			api.make_payment(self.request.name, gift_card_source_id="gftc:whole")
 
-	def test_the_webhook_settles_only_a_whole_card_payment(self):
+	def test_the_webhook_settles_only_a_whole_card_payment(self) -> None:
 		whole = {
 			"amount_money": {"amount": 3000, "currency": "USD"},
 			"card_details": {"card": {"card_brand": "VISA"}},
@@ -225,26 +225,26 @@ class TestCheckout(ERPNextTestSuite):
 		part = {**whole, "amount_money": {"amount": 2000, "currency": "USD"}}
 		self.assertFalse(api.is_whole_card_payment(part, self.request))
 
-	def test_an_unknown_request_is_not_found(self):
+	def test_an_unknown_request_is_not_found(self) -> None:
 		with self.assertRaises(frappe.DoesNotExistError):
 			api.make_payment("ACC-PRQ-NO-SUCH", source_id="cnon:card")
 
-	def test_a_request_for_another_gateway_is_refused(self):
+	def test_a_request_for_another_gateway_is_refused(self) -> None:
 		frappe.db.set_value("Payment Request", self.request.name, "payment_gateway", "Stripe-Other")
 		with self.assertRaises(frappe.ValidationError):
 			api.make_payment(self.request.name, source_id="cnon:card")
 
-	def test_a_paid_request_is_not_paid_twice(self):
+	def test_a_paid_request_is_not_paid_twice(self) -> None:
 		self.square("card_only")
 		api.make_payment(self.request.name, source_id="cnon:card")
 		with self.assertRaises(frappe.ValidationError):
 			api.make_payment(self.request.name, source_id="cnon:card")
 
-	def test_a_payment_needs_a_card_or_a_gift_card(self):
+	def test_a_payment_needs_a_card_or_a_gift_card(self) -> None:
 		with self.assertRaises(frappe.ValidationError):
 			api.make_payment(self.request.name)
 
-	def test_a_guest_is_settled_when_the_hook_leaves_the_request_unpaid(self):
+	def test_a_guest_is_settled_when_the_hook_leaves_the_request_unpaid(self) -> None:
 		# ERPNext's own Payment Request may have no on_payment_authorized hook; the payment is then recorded
 		# here, as Administrator, since a guest paying an emailed link may not create a Payment Entry.
 		request = frappe.get_doc("Payment Request", self.request.name)
@@ -256,26 +256,26 @@ class TestCheckout(ERPNextTestSuite):
 		self.assertEqual(self.status(), "Paid")
 		self.assertEqual([(paid_to, amount) for paid_to, _m, amount in self.entries()], [(BANK, 30)])
 
-	def test_refunding_an_unpaid_request_is_refused(self):
+	def test_refunding_an_unpaid_request_is_refused(self) -> None:
 		self.square()
 		with self.assertRaises(frappe.ValidationError):
 			api.refund(self.request.name)
 
-	def test_a_failed_gift_card_takes_nothing(self):
+	def test_a_failed_gift_card_takes_nothing(self) -> None:
 		self.square("gift_card_failed")
 		result = api.make_payment(self.request.name, gift_card_source_id="gftc:failed")
 		self.replay.assert_done()
 		self.assertEqual(result["redirect_to"], api.FAILED_PAGE)
 		self.assertEqual(self.entries(), [])
 
-	def test_a_failed_card_cancels_the_gift_card_authorisation(self):
+	def test_a_failed_card_cancels_the_gift_card_authorisation(self) -> None:
 		self.square("card_failed")
 		result = api.make_payment(self.request.name, source_id="cnon:failed", gift_card_source_id="gftc:part")
 		self.replay.assert_done()
 		self.assertEqual(result["redirect_to"], api.FAILED_PAGE)
 		self.assertEqual(self.entries(), [])
 
-	def test_a_cancel_that_does_not_reach_square_is_logged(self):
+	def test_a_cancel_that_does_not_reach_square_is_logged(self) -> None:
 		# The needs_card exchanges, with the network down when the gift card authorisation is cancelled.
 		replay = Replay(*(e for e in load("needs_card")["exchanges"] if not e["path"].endswith("/cancel")))
 
@@ -290,7 +290,7 @@ class TestCheckout(ERPNextTestSuite):
 		self.assertTrue(result["needs_card"])
 		self.assertTrue(frappe.db.exists("Error Log", {"method": "Square authorisation GP3 not cancelled"}))
 
-	def test_the_first_order_hook_with_an_order_names_it(self):
+	def test_the_first_order_hook_with_an_order_names_it(self) -> None:
 		hooks = [f"{__name__}.no_order", f"{__name__}.an_order"]
 		with mock.patch.object(frappe, "get_hooks", return_value=hooks):
 			self.assertEqual(self.order_hook(frappe._dict(gateway_name=GATEWAY), self.request), "SQ-ORD-9")
@@ -315,7 +315,7 @@ class TestCheckout(ERPNextTestSuite):
 		}
 		return {"type": "payment.updated", "data": {"object": {"payment": payment}}}
 
-	def test_the_webhook_refuses_a_bad_signature(self):
+	def test_the_webhook_refuses_a_bad_signature(self) -> None:
 		frappe.db.set_value(
 			"Square Settings", GATEWAY, {"last_webhook_received": None, "last_webhook_type": None}
 		)
@@ -324,19 +324,19 @@ class TestCheckout(ERPNextTestSuite):
 		self.assertEqual(self.status(), "Requested")
 		self.assertEqual(self.last_webhook(), (None, None))
 
-	def test_the_webhook_settles_a_whole_card_payment_once(self):
+	def test_the_webhook_settles_a_whole_card_payment_once(self) -> None:
 		self.assertEqual(self.webhook(self.completed()), {"ok": True})
 		self.assertEqual(self.status(), "Paid")
 		self.assertEqual(self.webhook(self.completed()), {"ok": True})
 		self.assertEqual([(paid_to, amount) for paid_to, _m, amount in self.entries()], [(BANK, 30)])
 
-	def test_the_webhook_leaves_a_gift_card_payment_for_an_accountant(self):
+	def test_the_webhook_leaves_a_gift_card_payment_for_an_accountant(self) -> None:
 		self.webhook(self.completed(brand="SQUARE_GIFT_CARD"))
 		self.assertEqual(self.status(), "Requested")
 		title = f"Square payment CPW for {self.request.name} needs settling by hand"
 		self.assertTrue(frappe.db.exists("Error Log", {"method": title}))
 
-	def test_the_webhook_ignores_other_events(self):
+	def test_the_webhook_ignores_other_events(self) -> None:
 		self.assertEqual(self.webhook({"type": "payment.created", "data": {}}), {"ok": True})
 		self.assertEqual(self.status(), "Requested")
 		received, kind = self.last_webhook()
@@ -345,7 +345,7 @@ class TestCheckout(ERPNextTestSuite):
 		self.assertEqual(self.webhook({"data": {}}), {"ok": True})
 		self.assertEqual(self.last_webhook()[1], "")
 
-	def test_the_checkout_page_shows_the_requests_own_amount(self):
+	def test_the_checkout_page_shows_the_requests_own_amount(self) -> None:
 		context = helpers.page_context(
 			self,
 			checkout_page,
@@ -360,7 +360,7 @@ class TestCheckout(ERPNextTestSuite):
 		self.assertEqual(context.sdk_url, square_client.WEB_SDK_URLS["Sandbox"])
 		self.assertTrue(context.accept_gift_cards)
 
-	def test_an_incomplete_payment_link_goes_to_a_message(self):
+	def test_an_incomplete_payment_link_goes_to_a_message(self) -> None:
 		with self.assertRaises(frappe.Redirect):
 			helpers.page_context(self, checkout_page, reference_docname=self.request.name)
 		self.assertTrue(frappe.local.flags.redirect_location.startswith("/message?id="))

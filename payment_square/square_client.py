@@ -7,7 +7,9 @@ unit-testable (tools/validate_requests.py checks them against Square's published
 import base64
 import hashlib
 import hmac
+from collections.abc import Sequence
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Any, Protocol
 
 import requests
 
@@ -28,16 +30,21 @@ HOLD_DELAY_DURATION = f"P{HOLD_DAYS}D"
 # ISO 4217 currencies without minor units (Square amounts are in the smallest unit).
 ZERO_DECIMAL_CURRENCIES = frozenset({"JPY", "KRW", "CLP", "ISK", "VND", "XAF", "XOF", "XPF"})
 
+# A decoded Square JSON object.
+type Json = dict[str, Any]
+# An amount as ERPNext hands it over (a Currency field's float, a Decimal, or text).
+type Amount = Decimal | float | int | str
+
 
 class SquareError(Exception):
 	"""A Square API call failed; ``detail`` is Square's error list (safe to log, never shown to buyers)."""
 
-	def __init__(self, message, detail=None):
+	def __init__(self, message: str, detail: object = None) -> None:
 		super().__init__(message)
 		self.detail = detail
 
 
-def to_minor_units(amount, currency):
+def to_minor_units(amount: Amount, currency: str) -> int:
 	"""``amount`` (a decimal-like major-unit value) as Square's integer smallest-unit amount."""
 	exponent = 0 if currency.upper() in ZERO_DECIMAL_CURRENCIES else 2
 	scaled = Decimal(str(amount)).scaleb(exponent).quantize(Decimal(1), rounding=ROUND_HALF_UP)
@@ -46,28 +53,28 @@ def to_minor_units(amount, currency):
 	return int(scaled)
 
 
-def idempotency_key(*parts):
+def idempotency_key(*parts: object) -> str:
 	"""A stable key from ``parts``: retrying the same attempt reuses it, so Square charges once."""
 	return hashlib.sha256("\x1f".join(str(p) for p in parts).encode()).hexdigest()[:IDEMPOTENCY_KEY_MAX]
 
 
 def payment_body(
-	source_id,
-	amount,
-	currency,
-	location_id,
-	reference_id,
-	note="",
-	buyer_email=None,
+	source_id: str | None,
+	amount: Amount,
+	currency: str,
+	location_id: str,
+	reference_id: str,
+	note: str = "",
+	buyer_email: str | None = None,
 	*,
-	order_id=None,
-	split=False,
-	gift_card=False,
-):
+	order_id: str | None = None,
+	split: bool = False,
+	gift_card: bool = False,
+) -> Json:
 	"""A CreatePayment body. A payment that is one of several for the same checkout (``split``) is held
 	approved, to be completed (or paid onto its order) once every part is approved, or cancelled. A Square
 	gift card in a split may approve less than asked (partial authorisation), the rest paid by card."""
-	body = {
+	body: Json = {
 		"source_id": source_id,
 		"idempotency_key": idempotency_key(reference_id, source_id, amount),
 		"amount_money": {"amount": to_minor_units(amount, currency), "currency": currency.upper()},
@@ -86,7 +93,15 @@ def payment_body(
 	return body
 
 
-def hold_body(source_id, amount, currency, location_id, reference_id, note="", buyer_email=None):
+def hold_body(
+	source_id: str,
+	amount: Amount,
+	currency: str,
+	location_id: str,
+	reference_id: str,
+	note: str = "",
+	buyer_email: str | None = None,
+) -> Json:
 	"""A CreatePayment body that only authorises: approved, completed later (``complete_payment``) for at most
 	the authorised amount, or cancelled; Square cancels it itself after HOLD_DAYS."""
 	body = payment_body(source_id, amount, currency, location_id, reference_id, note, buyer_email, split=True)
@@ -95,7 +110,7 @@ def hold_body(source_id, amount, currency, location_id, reference_id, note="", b
 	return body
 
 
-def update_amount_body(payment_id, amount, currency):
+def update_amount_body(payment_id: str, amount: Amount, currency: str) -> Json:
 	"""An UpdatePayment body lowering an approved payment's amount before it is completed."""
 	return {
 		"idempotency_key": idempotency_key("update", payment_id, amount),
@@ -105,8 +120,8 @@ def update_amount_body(payment_id, amount, currency):
 	}
 
 
-def refund_body(payment_id, amount, currency, reason=""):
-	body = {
+def refund_body(payment_id: str, amount: Amount, currency: str, reason: str = "") -> Json:
+	body: Json = {
 		"idempotency_key": idempotency_key("refund", payment_id, amount),
 		"payment_id": payment_id,
 		"amount_money": {"amount": to_minor_units(amount, currency), "currency": currency.upper()},
@@ -116,20 +131,22 @@ def refund_body(payment_id, amount, currency, reason=""):
 	return body
 
 
-def pay_order_body(order_id, payment_ids):
+def pay_order_body(order_id: str, payment_ids: Sequence[str]) -> Json:
 	return {
 		"idempotency_key": idempotency_key("pay", order_id, *payment_ids),
 		"payment_ids": list(payment_ids),
 	}
 
 
-def from_minor_units(money):
+def from_minor_units(money: Json) -> Decimal:
 	"""Square Money → Decimal major units."""
 	exponent = 0 if (money.get("currency") or "").upper() in ZERO_DECIMAL_CURRENCIES else 2
 	return Decimal(int(money.get("amount") or 0)).scaleb(-exponent)
 
 
-def is_valid_signature(signature_key, notification_url, raw_body, signature_header):
+def is_valid_signature(
+	signature_key: str | None, notification_url: str, raw_body: str, signature_header: str | None
+) -> bool:
 	"""Square's webhook check: base64(HMAC-SHA256(key, notification URL + raw body)), constant-time."""
 	if not (signature_key and signature_header):
 		return False
@@ -137,12 +154,35 @@ def is_valid_signature(signature_key, notification_url, raw_body, signature_head
 	return hmac.compare_digest(base64.b64encode(digest).decode(), signature_header)
 
 
-# The HTTP transport (``requests.request``'s signature). Tests replace it with a replay of recorded
-# exchanges validated against Square's OpenAPI document (tests/replay.py); nothing else may.
-transport = requests.request
+class Response(Protocol):
+	"""What this module reads of an HTTP response (a ``requests.Response`` or a recorded one)."""
+
+	status_code: int
+	content: bytes
+
+	def json(self) -> Any: ...
 
 
-def _call(method, environment, access_token, path, body):
+class Transport(Protocol):
+	"""The part of ``requests.request``'s signature this module uses."""
+
+	def __call__(
+		self,
+		method: str,
+		url: str,
+		*,
+		json: Json | None = None,
+		headers: dict[str, str] | None = None,
+		timeout: float | None = None,
+	) -> Response: ...
+
+
+# The HTTP transport. Tests replace it with a replay of recorded exchanges validated against Square's OpenAPI
+# document (tests/replay.py); nothing else may.
+transport: Transport = requests.request
+
+
+def _call(method: str, environment: str, access_token: str, path: str, body: Json | None) -> Json:
 	response = transport(
 		method,
 		BASE_URLS[environment] + path,
@@ -154,46 +194,46 @@ def _call(method, environment, access_token, path, body):
 		},
 		timeout=REQUEST_TIMEOUT_SECONDS,
 	)
-	data = response.json() if response.content else {}
+	data: Json = response.json() if response.content else {}
 	if response.status_code >= 400 or data.get("errors"):
 		raise SquareError(f"Square {path} failed with HTTP {response.status_code}", data.get("errors"))
 	return data
 
 
-def _post(environment, access_token, path, body):
+def _post(environment: str, access_token: str, path: str, body: Json | None) -> Json:
 	return _call("POST", environment, access_token, path, body)
 
 
-def create_payment(environment, access_token, body):
+def create_payment(environment: str, access_token: str, body: Json) -> Json:
 	return _post(environment, access_token, "/v2/payments", body)["payment"]
 
 
-def get_payment(environment, access_token, payment_id):
+def get_payment(environment: str, access_token: str, payment_id: str) -> Json:
 	return _call("GET", environment, access_token, f"/v2/payments/{payment_id}", None)["payment"]
 
 
-def update_payment(environment, access_token, payment_id, body):
+def update_payment(environment: str, access_token: str, payment_id: str, body: Json) -> Json:
 	return _call("PUT", environment, access_token, f"/v2/payments/{payment_id}", body)["payment"]
 
 
-def complete_payment(environment, access_token, payment_id):
+def complete_payment(environment: str, access_token: str, payment_id: str) -> Json:
 	return _post(environment, access_token, f"/v2/payments/{payment_id}/complete", {})["payment"]
 
 
-def cancel_payment(environment, access_token, payment_id):
+def cancel_payment(environment: str, access_token: str, payment_id: str) -> Json:
 	return _post(environment, access_token, f"/v2/payments/{payment_id}/cancel", None)["payment"]
 
 
-def retrieve_location(environment, access_token, location_id):
+def retrieve_location(environment: str, access_token: str, location_id: str) -> Json:
 	"""RetrieveLocation: read-only, so the Settings' connection test can prove the token and location."""
 	return _call("GET", environment, access_token, f"/v2/locations/{location_id}", None)["location"]
 
 
-def pay_order(environment, access_token, order_id, payment_ids):
+def pay_order(environment: str, access_token: str, order_id: str, payment_ids: Sequence[str]) -> Json:
 	return _post(
 		environment, access_token, f"/v2/orders/{order_id}/pay", pay_order_body(order_id, payment_ids)
 	)["order"]
 
 
-def refund_payment(environment, access_token, body):
+def refund_payment(environment: str, access_token: str, body: Json) -> Json:
 	return _post(environment, access_token, "/v2/refunds", body)["refund"]

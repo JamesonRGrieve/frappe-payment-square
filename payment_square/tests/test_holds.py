@@ -27,7 +27,7 @@ def record_failed(docname, reason):
 
 
 class TestHolds(FrappeTestCase):
-	def setUp(self):
+	def setUp(self) -> None:
 		frappe.set_user("Administrator")
 		CALLS.clear()
 		if not frappe.db.exists("User", PAYER):
@@ -54,7 +54,7 @@ class TestHolds(FrappeTestCase):
 		self.settings = frappe.get_doc("Square Settings", GATEWAY)
 		self.replay = None
 
-	def tearDown(self):
+	def tearDown(self) -> None:
 		square_client.transport = square_client.requests.request
 		frappe.set_user("Administrator")
 		frappe.db.rollback()
@@ -80,7 +80,7 @@ class TestHolds(FrappeTestCase):
 		self.assertIn("/square_hold?request=", url)
 		return url.split("request=", 1)[1]
 
-	def test_an_approved_hold_tells_the_caller_its_payment(self):
+	def test_an_approved_hold_tells_the_caller_its_payment(self) -> None:
 		request = self.start()
 		self.square("hold_approved")
 		result = holds.authorize(request, "cnon:hold", PAYER)
@@ -90,7 +90,7 @@ class TestHolds(FrappeTestCase):
 		self.assertEqual(frappe.db.get_value("Integration Request", request, "status"), "Authorized")
 		self.assertFalse(holds.authorize(request, "cnon:hold", PAYER)["ok"])
 
-	def test_a_declined_hold_tells_the_caller_it_failed(self):
+	def test_a_declined_hold_tells_the_caller_it_failed(self) -> None:
 		request = self.start()
 		self.square("hold_declined")
 		result = holds.authorize(request, "cnon:declined", PAYER)
@@ -99,32 +99,32 @@ class TestHolds(FrappeTestCase):
 		self.assertEqual([call[:2] for call in CALLS], [("failed", "bid-1")])
 		self.assertEqual(frappe.db.get_value("Integration Request", request, "status"), "Failed")
 
-	def test_only_the_payer_may_authorise(self):
+	def test_only_the_payer_may_authorise(self) -> None:
 		request = self.start()
 		with self.assertRaises(frappe.PermissionError):
 			holds.authorize(request, "cnon:hold", "someone.else@example.com")
 
-	def test_capturing_less_than_held_lowers_the_payment_first(self):
+	def test_capturing_less_than_held_lowers_the_payment_first(self) -> None:
 		self.square("hold_capture_less")
 		self.assertEqual(self.settings.capture_hold("HP1", 41.0, "USD"), "HP1")
 		self.replay.assert_done()
 
-	def test_capturing_all_of_it_completes_as_held(self):
+	def test_capturing_all_of_it_completes_as_held(self) -> None:
 		self.square("hold_capture_full")
 		self.assertEqual(self.settings.capture_hold("HP1", 50.0, "USD"), "HP1")
 		self.replay.assert_done()
 
-	def test_capturing_more_than_held_is_refused(self):
+	def test_capturing_more_than_held_is_refused(self) -> None:
 		self.square("hold_capture_full")
 		with self.assertRaises(square_client.SquareError):
 			self.settings.capture_hold("HP1", 60.0, "USD")
 
-	def test_release_cancels(self):
+	def test_release_cancels(self) -> None:
 		self.square("hold_release")
 		self.settings.release_hold("HP1")
 		self.replay.assert_done()
 
-	def test_a_pending_hold_is_cancelled_and_fails(self):
+	def test_a_pending_hold_is_cancelled_and_fails(self) -> None:
 		request = self.start()
 		self.square("hold_pending")
 		result = holds.authorize(request, "cnon:pending", PAYER)
@@ -133,14 +133,14 @@ class TestHolds(FrappeTestCase):
 		self.assertEqual([call[:2] for call in CALLS], [("failed", "bid-1")])
 		self.assertEqual(frappe.db.get_value("Integration Request", request, "status"), "Failed")
 
-	def test_the_payer_authorises_through_the_hold_endpoint(self):
+	def test_the_payer_authorises_through_the_hold_endpoint(self) -> None:
 		request = self.start()
 		self.square("hold_approved")
 		frappe.set_user(PAYER)
 		self.assertTrue(api.authorize_hold(request, "cnon:hold")["ok"])
 		self.replay.assert_done()
 
-	def test_another_services_request_is_not_a_hold(self):
+	def test_another_services_request_is_not_a_hold(self) -> None:
 		other = frappe.get_doc(
 			{
 				"doctype": "Integration Request",
@@ -152,7 +152,7 @@ class TestHolds(FrappeTestCase):
 		with self.assertRaises(frappe.DoesNotExistError):
 			holds.pending(other.name, PAYER)
 
-	def test_the_hold_page_sends_a_guest_to_log_in(self):
+	def test_the_hold_page_sends_a_guest_to_log_in(self) -> None:
 		request = self.start()
 		frappe.set_user("Guest")
 		with self.assertRaises(frappe.Redirect):
@@ -161,7 +161,7 @@ class TestHolds(FrappeTestCase):
 			frappe.local.flags.redirect_location, f"/login?redirect-to=/square_hold?request={request}"
 		)
 
-	def test_the_hold_page_shows_the_holds_own_amount(self):
+	def test_the_hold_page_shows_the_holds_own_amount(self) -> None:
 		request = self.start()
 		frappe.set_user(PAYER)
 		context = helpers.page_context(self, hold_page, request=request, amount="0.01")
@@ -172,7 +172,7 @@ class TestHolds(FrappeTestCase):
 		self.assertEqual(context.return_url, "https://shop.example/auctions/booster-box")
 		self.assertEqual(context.sdk_url, square_client.WEB_SDK_URLS["Sandbox"])
 
-	def test_the_hold_contract_is_complete(self):
+	def test_the_hold_contract_is_complete(self) -> None:
 		self.assertEqual(self.settings.max_hold_days, square_client.HOLD_DAYS)
 		for method in ("get_hold_url", "release_hold", "capture_hold"):
 			self.assertTrue(callable(getattr(self.settings, method)))
