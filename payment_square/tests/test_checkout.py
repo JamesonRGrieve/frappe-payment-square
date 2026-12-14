@@ -17,7 +17,6 @@ import frappe
 # at prod's erpnext v16.62.0 nothing else builds it for this app's tests.
 from erpnext.tests.utils import ERPNextTestSuite
 from frappe.utils import fmt_money
-
 from payment_square import api, checkout, square_client
 from payment_square.templates.pages import square_checkout as checkout_page
 from payment_square.tests import helpers

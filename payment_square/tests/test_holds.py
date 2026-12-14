@@ -7,7 +7,6 @@ or all of, what was authorised, or cancelled; a hold left PENDING, the hold page
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import fmt_money
-
 from payment_square import api, holds, square_client
 from payment_square.templates.pages import square_hold as hold_page
 from payment_square.tests import helpers

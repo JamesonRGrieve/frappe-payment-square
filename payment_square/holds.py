@@ -13,12 +13,10 @@ import frappe
 from frappe import _
 from frappe.integrations.utils import create_request_log
 from frappe.utils import get_url
-
 from payment_square import square_client
 
 if TYPE_CHECKING:
 	from frappe.integrations.doctype.integration_request.integration_request import IntegrationRequest
-
 	from payment_square.payment_square.doctype.square_settings.square_settings import SquareSettings
 
 SERVICE_NAME = "Square Hold"

@@ -20,12 +20,10 @@ from typing import TYPE_CHECKING
 
 import frappe
 from frappe.integrations.utils import create_request_log
-
 from payment_square import square_client
 
 if TYPE_CHECKING:
 	from erpnext.accounts.doctype.payment_request.payment_request import PaymentRequest
-
 	from payment_square.payment_square.doctype.square_settings.square_settings import SquareSettings
 
 SERVICE_NAME = "Square"

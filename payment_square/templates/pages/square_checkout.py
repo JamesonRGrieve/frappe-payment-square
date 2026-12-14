@@ -7,7 +7,6 @@ query-string values are display hints only and never trusted."""
 import frappe
 from frappe import _
 from frappe.utils import fmt_money
-
 from payment_square import square_client
 from payment_square.api import payable_request
 

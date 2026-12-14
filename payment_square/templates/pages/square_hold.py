@@ -5,7 +5,6 @@ card is authorised for the request's amount, which is read from the request itse
 import frappe
 from frappe import _
 from frappe.utils import fmt_money
-
 from payment_square import holds, square_client
 
 no_cache = 1

@@ -6,7 +6,6 @@ Square sandbox (the go-live gate), not mocked here."""
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import get_url
-
 from payment_square import square_client
 from payment_square.api import payable_request
 from payment_square.tests import schema

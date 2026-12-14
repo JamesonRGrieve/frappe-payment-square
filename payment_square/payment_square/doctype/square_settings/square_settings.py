@@ -12,12 +12,10 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.utils import call_hook_method, get_url, now_datetime
-
 from payment_square import square_client
 
 if TYPE_CHECKING:
 	from erpnext.accounts.doctype.payment_request.payment_request import PaymentRequest
-
 	from payment_square.checkout import Checkout
 	from payment_square.holds import HoldRequest
 

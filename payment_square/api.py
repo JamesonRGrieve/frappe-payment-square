@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING
 import frappe
 from frappe import _
 from frappe.utils import fmt_money, now_datetime
-
 from payment_square import square_client
 from payment_square.checkout import GIFT_CARD_BRAND
 from payment_square.payment_square.doctype.square_settings.square_settings import GATEWAY_PREFIX
@@ -22,7 +21,6 @@ from payment_square.payment_square.doctype.square_settings.square_settings impor
 if TYPE_CHECKING:
 	from erpnext.accounts.doctype.payment_entry.payment_entry import PaymentEntry
 	from erpnext.accounts.doctype.payment_request.payment_request import PaymentRequest
-
 	from payment_square.payment_square.doctype.square_settings.square_settings import SquareSettings
 
 PAYABLE_STATUSES = ("Requested", "Initiated", "Partially Paid")
