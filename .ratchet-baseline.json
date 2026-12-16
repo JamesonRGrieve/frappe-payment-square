@@ -1,5 +1,5 @@
 {
-	"python_type_errors": 115,
+	"python_type_errors": 113,
 	"python_test_type_errors": 142,
 	"python_type_completeness": 86.5248,
 	"python_dead_code": 0,
@@ -12,5 +12,8 @@
 	"doctype_test_gaps": 0,
 	"css_important": 0,
 	"css_raw_colours": 0,
-	"test_count": 56
+	"test_count": 56,
+	"methods": {
+		"python_type_completeness": 2
+	}
 }
