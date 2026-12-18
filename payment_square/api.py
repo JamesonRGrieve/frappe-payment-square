@@ -9,7 +9,7 @@ spends a balance the store already owes, it isn't money received); the rest then
 
 import json
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import frappe
 from frappe import _
@@ -32,14 +32,14 @@ def payable_request(name: str) -> tuple[PaymentRequest, SquareSettings]:
 	"""The submitted, unpaid Payment Request ``name`` and its Square Settings, or a 404/validation error."""
 	if not frappe.db.exists("Payment Request", name):
 		raise frappe.DoesNotExistError
-	request = frappe.get_doc("Payment Request", name)
+	request: PaymentRequest = cast(Any, frappe.get_doc("Payment Request", name))
 	gateway = request.payment_gateway or ""
 	if request.docstatus != 1 or not gateway.startswith(GATEWAY_PREFIX):
 		frappe.throw(_("This payment request cannot be paid with Square."))
 	if request.status not in PAYABLE_STATUSES:
 		frappe.throw(_("This payment request is already {0}.").format(_(request.status)))
-	controller = frappe.db.get_value("Payment Gateway", gateway, "gateway_controller")
-	return request, frappe.get_doc("Square Settings", controller)
+	controller = str(frappe.db.get_value("Payment Gateway", gateway, "gateway_controller"))
+	return request, cast("SquareSettings", frappe.get_doc("Square Settings", controller))
 
 
 def book_gift_card_part(
@@ -47,10 +47,11 @@ def book_gift_card_part(
 ) -> PaymentEntry:
 	"""A Payment Entry for the part of ``request`` a Square gift card paid: to the gift card liability
 	account, with the gift card mode of payment. It leaves the rest of the request outstanding."""
+	assert settings is not None
 	outstanding = request.outstanding_amount
 	request.outstanding_amount = float(amount)
 	try:
-		entry = request.create_payment_entry(submit=False)
+		entry: PaymentEntry = cast(Any, request.create_payment_entry(submit=False))
 	finally:
 		request.outstanding_amount = outstanding
 	entry.paid_to = settings.gift_card_liability_account
@@ -73,7 +74,7 @@ def settle(
 			book_gift_card_part(request, settings, gift_card_amount)
 		finally:
 			frappe.set_user(user)
-	redirect_to = request.run_method("on_payment_authorized", "Completed")
+	redirect_to = cast("str | None", request.run_method("on_payment_authorized", "Completed"))
 	request.reload()
 	if request.status != "Paid":
 		user = frappe.session.user
@@ -116,7 +117,7 @@ def make_payment(
 def webhook(gateway: str) -> dict[str, bool]:
 	"""Square webhook (``?gateway=<gateway name>``): settles a completed payment the browser never
 	reported back (closed tab, network loss). Unsigned or mis-signed calls are rejected."""
-	settings = frappe.get_doc("Square Settings", gateway)
+	settings: SquareSettings = cast(Any, frappe.get_doc("Square Settings", gateway))
 	raw = frappe.request.get_data(as_text=True)
 	signature = frappe.get_request_header("x-square-hmacsha256-signature")
 	if not square_client.is_valid_signature(
@@ -126,18 +127,18 @@ def webhook(gateway: str) -> dict[str, bool]:
 		signature,
 	):
 		raise frappe.PermissionError
-	event = json.loads(raw)
+	event = cast("dict[str, Any]", json.loads(raw))
 	frappe.db.set_value(
 		"Square Settings",
-		settings.name,
+		str(settings.name),
 		{"last_webhook_received": now_datetime(), "last_webhook_type": str(event.get("type") or "")},
 		update_modified=False,
 	)
-	payment = ((event.get("data") or {}).get("object") or {}).get("payment") or {}
+	payment: dict[str, Any] = ((event.get("data") or {}).get("object") or {}).get("payment") or {}
 	if event.get("type") == "payment.updated" and payment.get("status") == "COMPLETED":
 		name = payment.get("reference_id")
 		if name and frappe.db.get_value("Payment Request", name, "status") in PAYABLE_STATUSES:
-			request = frappe.get_doc("Payment Request", name)
+			request: PaymentRequest = cast(Any, frappe.get_doc("Payment Request", name))
 			if is_whole_card_payment(payment, request):
 				settle(request)
 				frappe.db.commit()
@@ -163,30 +164,33 @@ def refund(payment_request: str, reason: str = "") -> dict[str, object]:
 	"""Refund the Square payment that paid ``payment_request`` in full (Accounts Manager only). The
 	accounting reversal (a return Payment Entry) stays a deliberate manual step in ERPNext."""
 	frappe.only_for(("Accounts Manager", "System Manager"))
-	request = frappe.get_doc("Payment Request", payment_request)
-	log = frappe.get_all(
-		"Integration Request",
-		filters={
-			"reference_doctype": "Payment Request",
-			"reference_docname": request.name,
-			"integration_request_service": "Square",
-			"status": "Completed",
-		},
-		fields=["name", "output"],
-		order_by="creation desc",
-		limit=1,
+	request: PaymentRequest = cast(Any, frappe.get_doc("Payment Request", payment_request))
+	log = cast(
+		"list[dict[str, Any]]",
+		frappe.get_all(
+			"Integration Request",
+			filters={
+				"reference_doctype": "Payment Request",
+				"reference_docname": request.name,
+				"integration_request_service": "Square",
+				"status": "Completed",
+			},
+			fields=["name", "output"],
+			order_by="creation desc",
+			limit=1,
+		),
 	)
-	output = json.loads(log[0].output or "{}") if log else {}
+	output: dict[str, Any] = json.loads(str(log[0].get("output") or "{}")) if log else {}
 	# Each payment back to where it came from: a gift card part to the gift card, the card part to the card.
-	payments = output.get("payments") or (
+	payments: list[dict[str, Any]] = output.get("payments") or (
 		[{"id": output["payment_id"], "amount": str(request.grand_total)}] if output.get("payment_id") else []
 	)
 	if not payments:
 		frappe.throw(_("No completed Square payment found for {0}.").format(request.name))
-	controller = frappe.db.get_value("Payment Gateway", request.payment_gateway, "gateway_controller")
-	settings = frappe.get_doc("Square Settings", controller)
+	controller = str(frappe.db.get_value("Payment Gateway", request.payment_gateway, "gateway_controller"))
+	settings: SquareSettings = cast(Any, frappe.get_doc("Square Settings", controller))
 	results = [settings.refund(p["id"], p["amount"], request.currency, reason) for p in payments]
-	entry = frappe.get_doc("Integration Request", log[0].name)
+	entry = frappe.get_doc("Integration Request", str(log[0]["name"]))
 	for result in results:
 		entry.add_comment("Info", f"Refund {result.get('id')}: {result.get('status')}")
 	return {
