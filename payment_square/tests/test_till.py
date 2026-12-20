@@ -161,7 +161,7 @@ class TestTill(ERPNextTestSuite):
 				],
 			}
 		)
-		return cast("SalesInvoice", doc.insert())
+		return doc.insert()
 
 	def again(self, doc: SalesInvoice) -> SalesInvoice:
 		return cast("SalesInvoice", frappe.get_doc(INVOICE, str(doc.name)))

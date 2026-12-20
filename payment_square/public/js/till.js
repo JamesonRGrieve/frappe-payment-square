@@ -26,7 +26,7 @@
  *   readonly is_pos?: 0 | 1;
  *   readonly payments?: readonly TerminalPaymentRow[];
  * }} TerminalInvoice
- * @typedef {FrappeForm<TerminalInvoice>} TerminalForm
+ * @typedef {FrappeForm<TerminalInvoice> & { save(): Promise<void> }} TerminalForm
  */
 
 (() => {
@@ -85,7 +85,11 @@
 			],
 			primary_action_label: __("Cancel Payment"),
 			primary_action: () => {
-				ask("stop", { request: String(answer.request) });
+				ask("stop", { request: String(answer.request) }).then((stopped) => {
+					if (stopped.status === "waiting" && stopped.reason) {
+						frappe.show_alert({ message: stopped.reason, indicator: "orange" });
+					}
+				});
 			},
 		});
 		dialog.show();
@@ -107,11 +111,10 @@
 	}
 
 	/**
-	 * @param {TerminalForm} frm
 	 * @param {TerminalAnswer} first
 	 * @returns {Promise<TerminalAnswer>}
 	 */
-	async function follow(frm, first) {
+	async function follow(first) {
 		const dialog = first.status === "waiting" || first.status === "unknown" ? waitingWindow(first) : null;
 		const answer = await ended(first).finally(() => dialog?.hide());
 		if (answer.status === "cancelled") {
@@ -137,7 +140,7 @@
 			choose(first, (name) => send(frm, after, name));
 			return;
 		}
-		const answer = await follow(frm, first);
+		const answer = await follow(first);
 		if (answer.status === "paid") {
 			await fillRow(frm, answer);
 			after();
@@ -172,7 +175,7 @@
 	 * @returns {Promise<void>}
 	 */
 	async function giveBack(frm) {
-		const answer = await follow(frm, await ask("give_back", invoice(frm)));
+		const answer = await follow(await ask("give_back", invoice(frm)));
 		if (answer.status === "paid") {
 			await frm.reload_doc();
 			frappe.show_alert({ message: __("The card payment is refunded."), indicator: "green" });
@@ -204,7 +207,9 @@
 	for (const doctype of ["Sales Invoice", "POS Invoice"]) {
 		frappe.ui.form.on(
 			doctype,
-			/** @type {Record<string, FrappeFormEvent<TerminalInvoice>>} */ ({ refresh: showButtons }),
+			/** @type {Record<string, FrappeFormEvent<TerminalInvoice>>} */ ({
+				refresh: (frm) => showButtons(/** @type {TerminalForm} */ (frm)),
+			}),
 		);
 	}
 })();

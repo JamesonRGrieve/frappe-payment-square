@@ -22,16 +22,14 @@ from frappe.utils import flt, fmt_money
 from payment_square.square_client import SquareError as GatewayError
 
 if TYPE_CHECKING:
-	from erpnext.accounts.doctype.pos_invoice.pos_invoice import POSInvoice
-	from erpnext.accounts.doctype.sales_invoice.sales_invoice import SalesInvoice
+	# ERPNext's POSInvoice is a SalesInvoice too.
+	from erpnext.accounts.doctype.sales_invoice.sales_invoice import SalesInvoice as Invoice
 	from erpnext.accounts.doctype.sales_invoice_payment.sales_invoice_payment import SalesInvoicePayment
 	from frappe.integrations.doctype.integration_request.integration_request import IntegrationRequest
 	from payment_square.payment_square.doctype.square_settings.square_settings import (
 		SquareSettings as Settings,
 	)
 	from payment_square.terminals import TerminalPayment
-
-	type Invoice = SalesInvoice | POSInvoice
 
 SETTINGS, TERMINAL, SERVICE_NAME = "Square Settings", "Square Terminal", "Square Terminal"
 
@@ -328,7 +326,9 @@ def conclude(request: Request, call: Callable[[], TerminalPayment]) -> TillAnswe
 			{"status": "Failed" if first else WAITING, "error": frappe.as_json(detail)}, update_modified=False
 		)
 		frappe.db.commit()
-		reason = _("The terminal didn't accept the request. Check that it is on, connected and paired.")
+		reason = _(
+			"The terminal didn't accept the request. Check that it is on, connected and paired. ({0})"
+		).format(error.reason or str(error))
 		return {"status": "declined" if first else "unknown", "request": str(log.name), "reason": reason}
 	status = STATUS[request.outcome["status"]]
 	log.db_set({"status": status, "output": frappe.as_json(request.outcome)}, update_modified=False)

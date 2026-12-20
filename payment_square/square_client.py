@@ -110,6 +110,11 @@ class SquareError(Exception):
 		return ", ".join(str(error.get("code") or "") for error in self.errors)
 
 	@property
+	def reason(self) -> str:
+		"""Square's own words for staff; empty when it sent none."""
+		return " ".join(str(error.get("detail") or "") for error in self.errors).strip()
+
+	@property
 	def is_refused_card(self) -> bool:
 		"""The card was refused, so nothing was taken."""
 		return any(error.get("category") == PAYMENT_METHOD_ERROR for error in self.errors)
