@@ -177,5 +177,8 @@ class TestCards(FrappeTestCase):
 		self.settings.forget_card(CARD)
 		self.replay.assert_done()
 
+	def test_a_customer_without_an_email_is_sent_without_one(self) -> None:
+		self.assertNotIn("email_address", square_client.customer_body("R", "Robin", "", "permission-1"))
+
 	def test_a_card_without_an_expiry_keeps_none(self) -> None:
 		self.assertEqual(cards.saved_card({"id": "K"}, "C")["expires_on"], "")
