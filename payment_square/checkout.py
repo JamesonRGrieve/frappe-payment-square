@@ -16,7 +16,7 @@ frappe-square-sync recognises (and skips) them."""
 
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import frappe
 from frappe.integrations.utils import create_request_log
@@ -71,10 +71,11 @@ class Charge:
 	"""One charge attempt for ``payment_request`` with ``settings`` (a Square Settings)."""
 
 	def __init__(self, settings: SquareSettings, payment_request: PaymentRequest) -> None:
-		self.settings, self.request = settings, payment_request
-		self.amount = Decimal(str(payment_request.grand_total))
-		self.currency = payment_request.currency
-		self.token = settings.get_password("access_token")
+		self.settings: SquareSettings = settings
+		self.request: PaymentRequest = payment_request
+		self.amount: Decimal = Decimal(str(payment_request.grand_total))
+		self.currency: str = cast("str", payment_request.currency)
+		self.token: str = settings.get_password("access_token")
 		self.approved: list[str] = []  # payment ids authorised and not yet completed
 
 	def body(
@@ -91,7 +92,7 @@ class Charge:
 			amount,
 			self.currency,
 			self.settings.location_id,
-			reference_id=self.request.name,
+			reference_id=cast("str", self.request.name),
 			note=f"{self.request.reference_doctype} {self.request.reference_name}",
 			buyer_email=self.request.email_to or None,
 			order_id=order_id,
@@ -161,7 +162,7 @@ def charge(
 	gift_card_source_id: str | None = None,
 ) -> Checkout:
 	"""Take ``payment_request``'s own amount (never a client value), logged as an Integration Request."""
-	settings.validate_transaction_currency(payment_request.currency)
+	settings.validate_transaction_currency(cast("str", payment_request.currency))
 	log = create_request_log(
 		{
 			"payment_request": payment_request.name,

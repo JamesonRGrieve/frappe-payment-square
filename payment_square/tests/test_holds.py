@@ -4,6 +4,8 @@ recorded exchanges (fixtures/hold_*.json, validated against Square's OpenAPI doc
 declined and the caller told either way, only the payer may authorise it, and a hold completed for less than,
 or all of, what was authorised, or cancelled; a hold left PENDING, the hold page and its endpoint."""
 
+from typing import TYPE_CHECKING, cast
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import fmt_money
@@ -11,6 +13,9 @@ from payment_square import api, holds, square_client
 from payment_square.templates.pages import square_hold as hold_page
 from payment_square.tests import helpers
 from payment_square.tests.replay import Replay
+
+if TYPE_CHECKING:
+	from payment_square.payment_square.doctype.square_settings.square_settings import SquareSettings
 
 GATEWAY = "_Test Square Holds"
 PAYER = "buyer@example.com"
@@ -50,8 +55,8 @@ class TestHolds(FrappeTestCase):
 					"access_token": "EAAAtest",
 				}
 			).insert()
-		self.settings = frappe.get_doc("Square Settings", GATEWAY)
-		self.replay = None
+		self.settings: SquareSettings = cast("SquareSettings", frappe.get_doc("Square Settings", GATEWAY))
+		self.replay: Replay = Replay()
 
 	def tearDown(self) -> None:
 		square_client.transport = square_client.requests.request
@@ -149,7 +154,7 @@ class TestHolds(FrappeTestCase):
 			}
 		).insert(ignore_permissions=True)
 		with self.assertRaises(frappe.DoesNotExistError):
-			holds.pending(other.name, PAYER)
+			holds.pending(cast("str", other.name), PAYER)
 
 	def test_the_hold_page_sends_a_guest_to_log_in(self) -> None:
 		request = self.start()

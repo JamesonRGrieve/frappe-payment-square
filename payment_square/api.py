@@ -117,7 +117,7 @@ def make_payment(
 def webhook(gateway: str) -> dict[str, bool]:
 	"""Square webhook (``?gateway=<gateway name>``): settles a completed payment the browser never
 	reported back (closed tab, network loss). Unsigned or mis-signed calls are rejected."""
-	settings: SquareSettings = cast(Any, frappe.get_doc("Square Settings", gateway))
+	settings: SquareSettings = cast("SquareSettings", frappe.get_doc("Square Settings", gateway))
 	raw = frappe.request.get_data(as_text=True)
 	signature = frappe.get_request_header("x-square-hmacsha256-signature")
 	if not square_client.is_valid_signature(
@@ -134,7 +134,9 @@ def webhook(gateway: str) -> dict[str, bool]:
 		{"last_webhook_received": now_datetime(), "last_webhook_type": str(event.get("type") or "")},
 		update_modified=False,
 	)
-	payment: dict[str, Any] = ((event.get("data") or {}).get("object") or {}).get("payment") or {}
+	event_data: square_client.Json = event.get("data") or {}
+	event_object: square_client.Json = event_data.get("object") or {}
+	payment: square_client.Json = event_object.get("payment") or {}
 	if event.get("type") == "payment.updated" and payment.get("status") == "COMPLETED":
 		name = payment.get("reference_id")
 		if name and frappe.db.get_value("Payment Request", name, "status") in PAYABLE_STATUSES:
@@ -154,9 +156,12 @@ def webhook(gateway: str) -> dict[str, bool]:
 
 def is_whole_card_payment(payment: square_client.Json, request: PaymentRequest) -> bool:
 	"""A completed card payment of the request's whole amount (not a gift card, not part of a split)."""
-	brand = ((payment.get("card_details") or {}).get("card") or {}).get("card_brand")
-	whole = square_client.to_minor_units(request.grand_total, request.currency)
-	return brand != GIFT_CARD_BRAND and int((payment.get("amount_money") or {}).get("amount") or 0) == whole
+	card_details: square_client.Json = payment.get("card_details") or {}
+	card: square_client.Json = card_details.get("card") or {}
+	amount_money: square_client.Json = payment.get("amount_money") or {}
+	brand = card.get("card_brand")
+	whole = square_client.to_minor_units(request.grand_total, cast("str", request.currency))
+	return brand != GIFT_CARD_BRAND and int(amount_money.get("amount") or 0) == whole
 
 
 @frappe.whitelist(methods=["POST"])
@@ -188,8 +193,8 @@ def refund(payment_request: str, reason: str = "") -> dict[str, object]:
 	if not payments:
 		frappe.throw(_("No completed Square payment found for {0}.").format(request.name))
 	controller = str(frappe.db.get_value("Payment Gateway", request.payment_gateway, "gateway_controller"))
-	settings: SquareSettings = cast(Any, frappe.get_doc("Square Settings", controller))
-	results = [settings.refund(p["id"], p["amount"], request.currency, reason) for p in payments]
+	settings: SquareSettings = cast("SquareSettings", frappe.get_doc("Square Settings", controller))
+	results = [settings.refund(p["id"], p["amount"], cast("str", request.currency), reason) for p in payments]
 	entry = frappe.get_doc("Integration Request", str(log[0]["name"]))
 	for result in results:
 		entry.add_comment("Info", f"Refund {result.get('id')}: {result.get('status')}")

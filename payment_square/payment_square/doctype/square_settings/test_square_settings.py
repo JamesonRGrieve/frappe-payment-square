@@ -3,6 +3,8 @@
 legacy/tests/utilities/test_webhooks_helper.py). The live charge/refund path is exercised against the
 Square sandbox (the go-live gate), not mocked here."""
 
+from typing import TYPE_CHECKING, cast
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import get_url
@@ -11,6 +13,9 @@ from payment_square.api import payable_request
 from payment_square.tests import schema
 from payment_square.tests.helpers import ensure_settings
 from payment_square.tests.replay import Replay, unreachable
+
+if TYPE_CHECKING:
+	from payment_square.payment_square.doctype.square_settings.square_settings import SquareSettings
 
 BODY = (
 	'{"merchant_id":"MLEFBHHSJGVHD","type":"webhooks.test_notification","event_id":'
@@ -108,7 +113,7 @@ class TestSquareSettings(FrappeTestCase):
 		frappe.db.rollback()
 
 	def test_webhook_url_is_built_from_the_site_and_the_gateway_name(self) -> None:
-		settings = frappe.get_doc("Square Settings", GATEWAY)
+		settings: SquareSettings = cast("SquareSettings", frappe.get_doc("Square Settings", GATEWAY))
 		expected = get_url("/api/method/payment_square.api.webhook?gateway=_Test+Square")
 		self.assertEqual(settings.webhook_url, expected)
 		self.assertTrue(expected.startswith(("http://", "https://")))
@@ -117,9 +122,11 @@ class TestSquareSettings(FrappeTestCase):
 
 	def connection(self, transport: square_client.Transport) -> str:
 		square_client.transport = transport
-		status = frappe.get_doc("Square Settings", GATEWAY).test_connection()
-		stored, tested_on = frappe.db.get_value(
-			"Square Settings", GATEWAY, ["connection_status", "connection_tested_on"]
+		settings: SquareSettings = cast("SquareSettings", frappe.get_doc("Square Settings", GATEWAY))
+		status = settings.test_connection()
+		stored, tested_on = cast(
+			"tuple[object, object]",
+			frappe.db.get_value("Square Settings", GATEWAY, ["connection_status", "connection_tested_on"]),
 		)
 		self.assertEqual(stored, status)
 		self.assertIsNotNone(tested_on)
@@ -148,14 +155,13 @@ class TestSquareSettings(FrappeTestCase):
 		)
 
 	def test_payment_url_targets_checkout_page(self) -> None:
-		url = frappe.get_doc("Square Settings", GATEWAY).get_payment_url(
-			reference_doctype="Payment Request", reference_docname="ACC-PRQ-1"
-		)
+		settings: SquareSettings = cast("SquareSettings", frappe.get_doc("Square Settings", GATEWAY))
+		url = settings.get_payment_url(reference_doctype="Payment Request", reference_docname="ACC-PRQ-1")
 		self.assertIn("/square_checkout?", url)
 		self.assertIn("reference_docname=ACC-PRQ-1", url)
 
 	def test_currency_validation(self) -> None:
-		settings = frappe.get_doc("Square Settings", GATEWAY)
+		settings: SquareSettings = cast("SquareSettings", frappe.get_doc("Square Settings", GATEWAY))
 		settings.validate_transaction_currency("CAD")
 		with self.assertRaises(frappe.ValidationError):
 			settings.validate_transaction_currency("INR")

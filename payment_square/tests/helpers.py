@@ -7,7 +7,7 @@ import hashlib
 import hmac
 import json
 from types import ModuleType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from unittest import TestCase
 
 from werkzeug.test import EnvironBuilder
@@ -28,7 +28,7 @@ def ensure_settings(name: str, **fields: str) -> SquareSettings:
 	return frappe.get_doc("Square Settings", name)
 
 
-def page_context(test: TestCase, page: ModuleType, **form: str) -> frappe._dict:
+def page_context(test: TestCase, page: ModuleType, **form: str) -> frappe._dict[str, object]:
 	"""``page.get_context`` for a request with query ``form``; the request's form, response and flags are put
 	back afterwards."""
 	saved = frappe.local.form_dict, frappe.local.response, frappe.local.flags.redirect_location
@@ -40,7 +40,7 @@ def page_context(test: TestCase, page: ModuleType, **form: str) -> frappe._dict:
 		frappe.local.form_dict, frappe.local.response, frappe.local.flags.redirect_location = saved
 
 	test.addCleanup(restore)
-	context = frappe._dict()
+	context: frappe._dict[str, object] = frappe._dict()
 	page.get_context(context)
 	return context
 
@@ -66,5 +66,6 @@ def webhook_request(test: TestCase, event: dict[str, Any], gateway: str, key: st
 	saved = getattr(frappe.local, "request", None)
 	test.addCleanup(setattr, frappe.local, "request", saved)
 	install({})
-	url = frappe.get_doc("Square Settings", gateway).webhook_url
+	settings: SquareSettings = cast("SquareSettings", frappe.get_doc("Square Settings", gateway))
+	url = settings.webhook_url
 	install({SIGNATURE_HEADER: signature(key, url, raw) if key else "not-a-signature"})

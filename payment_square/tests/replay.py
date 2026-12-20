@@ -9,7 +9,7 @@ In a recorded request, the string ``"<any>"`` matches any value (idempotency key
 
 import json
 from pathlib import Path
-from typing import Any, Self
+from typing import Self, cast
 
 from payment_square import square_client
 
@@ -17,43 +17,47 @@ ANY = "<any>"
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-def load(name: str) -> dict[str, Any]:
+def load(name: str) -> square_client.Json:
 	return json.loads((FIXTURES / f"{name}.json").read_text())
 
 
 def matches(expected: object, actual: object) -> bool:
 	if expected == ANY:
 		return True
+	wanted_map = cast("dict[str, object]", expected)
+	got_map = cast("dict[str, object]", actual)
+	wanted_list = cast("list[object]", expected)
+	got_list = cast("list[object]", actual)
 	if isinstance(expected, dict):
 		return (
 			isinstance(actual, dict)
-			and expected.keys() == actual.keys()
-			and all(matches(v, actual[k]) for k, v in expected.items())
+			and wanted_map.keys() == got_map.keys()
+			and all(matches(v, got_map[k]) for k, v in wanted_map.items())
 		)
 	if isinstance(expected, list):
 		return (
 			isinstance(actual, list)
-			and len(expected) == len(actual)
-			and all(matches(e, a) for e, a in zip(expected, actual, strict=True))
+			and len(wanted_list) == len(got_list)
+			and all(matches(e, a) for e, a in zip(wanted_list, got_list, strict=True))
 		)
 	return expected == actual
 
 
 class Response:
-	def __init__(self, status: int, body: Any) -> None:
-		self.status_code = status
+	def __init__(self, status: int, body: object) -> None:
+		self.status_code: int = status
 		self._body = body
-		self.content = json.dumps(body).encode() if body is not None else b""
+		self.content: bytes = json.dumps(body).encode() if body is not None else b""
 
-	def json(self) -> Any:
+	def json(self) -> object:
 		return self._body
 
 
 class Replay:
 	"""A transport (``requests.request``'s signature) serving recorded exchanges, each at most once."""
 
-	def __init__(self, *exchanges: dict[str, Any]) -> None:
-		self.pending = [dict(e) for e in exchanges]
+	def __init__(self, *exchanges: square_client.Json) -> None:
+		self.pending: list[square_client.Json] = [dict(e) for e in exchanges]
 
 	@classmethod
 	def of(cls, *fixture_names: str) -> Self:

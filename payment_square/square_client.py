@@ -157,8 +157,11 @@ def is_valid_signature(
 class Response(Protocol):
 	"""What this module reads of an HTTP response (a ``requests.Response`` or a recorded one)."""
 
-	status_code: int
-	content: bytes
+	@property
+	def status_code(self) -> int: ...
+
+	@property
+	def content(self) -> bytes: ...
 
 	def json(self) -> Any: ...
 
