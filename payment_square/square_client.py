@@ -9,7 +9,7 @@ import hashlib
 import hmac
 from collections.abc import Sequence
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any, Protocol, TypedDict
+from typing import Protocol, TypedDict, cast
 
 import requests
 
@@ -31,7 +31,7 @@ HOLD_DELAY_DURATION = f"P{HOLD_DAYS}D"
 ZERO_DECIMAL_CURRENCIES = frozenset({"JPY", "KRW", "CLP", "ISK", "VND", "XAF", "XOF", "XPF"})
 
 # A decoded Square JSON object.
-type Json = dict[str, Any]
+type Json = dict[str, object]
 
 
 class Money(TypedDict, total=False):
@@ -188,7 +188,7 @@ def pay_order_body(order_id: str, payment_ids: Sequence[str]) -> Json:
 	}
 
 
-def from_minor_units(money: Json) -> Decimal:
+def from_minor_units(money: Money) -> Decimal:
 	"""Square Money → Decimal major units."""
 	exponent = 0 if (money.get("currency") or "").upper() in ZERO_DECIMAL_CURRENCIES else 2
 	return Decimal(int(money.get("amount") or 0)).scaleb(-exponent)
@@ -213,7 +213,7 @@ class Response(Protocol):
 	@property
 	def content(self) -> bytes: ...
 
-	def json(self) -> Any: ...
+	def json(self) -> object: ...
 
 
 class Transport(Protocol):
@@ -247,7 +247,7 @@ def _call(method: str, environment: str, access_token: str, path: str, body: Jso
 		},
 		timeout=REQUEST_TIMEOUT_SECONDS,
 	)
-	data: Json = response.json() if response.content else {}
+	data: Json = cast("Json", response.json()) if response.content else {}
 	if response.status_code >= 400 or data.get("errors"):
 		raise SquareError(f"Square {path} failed with HTTP {response.status_code}", data.get("errors"))
 	return data
@@ -258,35 +258,48 @@ def _post(environment: str, access_token: str, path: str, body: Json | None) -> 
 
 
 def create_payment(environment: str, access_token: str, body: Json) -> Json:
-	return _post(environment, access_token, "/v2/payments", body)["payment"]
+	return cast("Json", _post(environment, access_token, "/v2/payments", body)["payment"])
 
 
 def get_payment(environment: str, access_token: str, payment_id: str) -> Json:
-	return _call("GET", environment, access_token, f"/v2/payments/{payment_id}", None)["payment"]
+	return cast(
+		"Json", _call("GET", environment, access_token, f"/v2/payments/{payment_id}", None)["payment"]
+	)
 
 
 def update_payment(environment: str, access_token: str, payment_id: str, body: Json) -> Json:
-	return _call("PUT", environment, access_token, f"/v2/payments/{payment_id}", body)["payment"]
+	return cast(
+		"Json", _call("PUT", environment, access_token, f"/v2/payments/{payment_id}", body)["payment"]
+	)
 
 
 def complete_payment(environment: str, access_token: str, payment_id: str) -> Json:
-	return _post(environment, access_token, f"/v2/payments/{payment_id}/complete", {})["payment"]
+	return cast(
+		"Json", _post(environment, access_token, f"/v2/payments/{payment_id}/complete", {})["payment"]
+	)
 
 
 def cancel_payment(environment: str, access_token: str, payment_id: str) -> Json:
-	return _post(environment, access_token, f"/v2/payments/{payment_id}/cancel", None)["payment"]
+	return cast(
+		"Json", _post(environment, access_token, f"/v2/payments/{payment_id}/cancel", None)["payment"]
+	)
 
 
 def retrieve_location(environment: str, access_token: str, location_id: str) -> Json:
 	"""RetrieveLocation: read-only, so the Settings' connection test can prove the token and location."""
-	return _call("GET", environment, access_token, f"/v2/locations/{location_id}", None)["location"]
+	return cast(
+		"Json", _call("GET", environment, access_token, f"/v2/locations/{location_id}", None)["location"]
+	)
 
 
 def pay_order(environment: str, access_token: str, order_id: str, payment_ids: Sequence[str]) -> Json:
-	return _post(
-		environment, access_token, f"/v2/orders/{order_id}/pay", pay_order_body(order_id, payment_ids)
-	)["order"]
+	return cast(
+		"Json",
+		_post(environment, access_token, f"/v2/orders/{order_id}/pay", pay_order_body(order_id, payment_ids))[
+			"order"
+		],
+	)
 
 
 def refund_payment(environment: str, access_token: str, body: Json) -> Json:
-	return _post(environment, access_token, "/v2/refunds", body)["refund"]
+	return cast("Json", _post(environment, access_token, "/v2/refunds", body)["refund"])

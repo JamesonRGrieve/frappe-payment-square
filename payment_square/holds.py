@@ -105,14 +105,14 @@ def authorize(request_name: str, source_id: str, user: str) -> dict[str, object]
 		payment, refusal = None, str(error)
 	if payment and payment.get("status") == APPROVED:
 		log.db_set(
-			{"status": "Authorized", "output": frappe.as_json({"payment_id": payment["id"]})},
+			{"status": "Authorized", "output": frappe.as_json({"payment_id": cast("str", payment["id"])})},
 			update_modified=False,
 		)
-		frappe.get_attr(data["on_authorized"])(data["reference_docname"], payment["id"])
+		frappe.get_attr(data["on_authorized"])(data["reference_docname"], cast("str", payment["id"]))
 		return {"ok": True, "return_url": data["return_url"]}
 	if payment:
 		square_client.cancel_payment(
-			settings.environment, settings.get_password("access_token"), payment["id"]
+			settings.environment, settings.get_password("access_token"), cast("str", payment["id"])
 		)
 	log.db_set({"status": "Failed", "error": refusal}, update_modified=False)
 	frappe.get_attr(data["on_failed"])(data["reference_docname"], _("Your card didn't authorise the amount."))
@@ -131,7 +131,9 @@ def capture(settings: SquareSettings, payment_id: str, amount: square_client.Amo
 	"""Completes a held payment for `amount`, lowering it first when less than was authorised."""
 	token = settings.get_password("access_token")
 	held = square_client.get_payment(settings.environment, token, payment_id)
-	authorised = square_client.from_minor_units(held.get("approved_money") or held["amount_money"])
+	authorised = square_client.from_minor_units(
+		cast("square_client.Money", held.get("approved_money") or held["amount_money"])
+	)
 	if Decimal(str(amount)) > authorised:
 		raise square_client.SquareError(f"Capture of {amount} exceeds the {authorised} authorised")
 	if Decimal(str(amount)) < authorised:
@@ -141,4 +143,4 @@ def capture(settings: SquareSettings, payment_id: str, amount: square_client.Amo
 			payment_id,
 			square_client.update_amount_body(payment_id, amount, currency),
 		)
-	return square_client.complete_payment(settings.environment, token, payment_id)["id"]
+	return cast("str", square_client.complete_payment(settings.environment, token, payment_id)["id"])

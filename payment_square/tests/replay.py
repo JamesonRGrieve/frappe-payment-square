@@ -18,7 +18,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def load(name: str) -> square_client.Json:
-	return json.loads((FIXTURES / f"{name}.json").read_text())
+	return cast("square_client.Json", json.loads((FIXTURES / f"{name}.json").read_text()))
 
 
 def matches(expected: object, actual: object) -> bool:
@@ -61,7 +61,9 @@ class Replay:
 
 	@classmethod
 	def of(cls, *fixture_names: str) -> Self:
-		return cls(*(e for name in fixture_names for e in load(name)["exchanges"]))
+		return cls(
+			*(e for name in fixture_names for e in cast("list[square_client.Json]", load(name)["exchanges"]))
+		)
 
 	def __call__(
 		self,
@@ -83,7 +85,7 @@ class Replay:
 				and matches(exchange.get("request"), json)
 			):
 				del self.pending[index]
-				return Response(exchange.get("status", 200), exchange["response"])
+				return Response(cast("int", exchange.get("status", 200)), exchange["response"])
 		raise AssertionError(f"Unexpected Square call: {call}")
 
 	def assert_done(self) -> None:

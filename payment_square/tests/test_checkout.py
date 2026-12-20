@@ -8,7 +8,7 @@ doesn't reach Square, the order hook, Square's signed webhook, a guest settled w
 the request unpaid, and the checkout page."""
 
 import json
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 from unittest import mock
 
 import frappe
@@ -125,17 +125,14 @@ class TestCheckout(ERPNextTestSuite):
 			qty=1,
 			rate=30,
 		)
-		request: PaymentRequest = cast(
-			"PaymentRequest",
-			make_payment_request(
-				dt="Sales Order",
-				dn=order.name,
-				payment_gateway_account=self.account,
-				recipient_id=EMAIL,
-				submit_doc=1,
-				return_doc=1,
-				mute_email=1,
-			),
+		request: PaymentRequest = make_payment_request(
+			dt="Sales Order",
+			dn=order.name,
+			payment_gateway_account=self.account,
+			recipient_id=EMAIL,
+			submit_doc=1,
+			return_doc=1,
+			mute_email=1,
 		)
 		self.assertEqual((request.grand_total, request.currency), (30, "USD"))
 		return request
@@ -145,7 +142,7 @@ class TestCheckout(ERPNextTestSuite):
 		square_client.transport = self.replay
 		return self.replay
 
-	def entries(self) -> list[tuple[Any, ...]]:
+	def entries(self) -> list[tuple[str | float, ...]]:
 		"""(paid_to, mode of payment, amount) of each Payment Entry made for the request."""
 		names = frappe.get_all(
 			"Payment Entry Reference",
@@ -155,7 +152,7 @@ class TestCheckout(ERPNextTestSuite):
 		return sorted(
 			tuple(
 				cast(
-					"tuple[Any, ...]",
+					"tuple[str | float, ...]",
 					frappe.db.get_value(
 						"Payment Entry", cast("str", name), ["paid_to", "mode_of_payment", "paid_amount"]
 					),
@@ -296,7 +293,8 @@ class TestCheckout(ERPNextTestSuite):
 
 	def test_a_cancel_that_does_not_reach_square_is_logged(self) -> None:
 		# The needs_card exchanges, with the network down when the gift card authorisation is cancelled.
-		replay = Replay(*(e for e in load("needs_card")["exchanges"] if not e["path"].endswith("/cancel")))
+		exchanges = cast("list[square_client.Json]", load("needs_card")["exchanges"])
+		replay = Replay(*(e for e in exchanges if not cast("str", e["path"]).endswith("/cancel")))
 
 		def transport(
 			method: str,
@@ -319,7 +317,8 @@ class TestCheckout(ERPNextTestSuite):
 	def test_the_first_order_hook_with_an_order_names_it(self) -> None:
 		hooks = [f"{__name__}.no_order", f"{__name__}.an_order"]
 		with mock.patch.object(frappe, "get_hooks", return_value=hooks):
-			self.assertEqual(self.order_hook(frappe._dict(gateway_name=GATEWAY), self.request), "SQ-ORD-9")
+			settings = cast("SquareSettings", frappe._dict(gateway_name=GATEWAY))
+			self.assertEqual(self.order_hook(settings, self.request), "SQ-ORD-9")
 
 	def webhook(self, event: square_client.WebhookEvent, signed: bool = True) -> dict[str, bool]:
 		settings: SquareSettings = cast("SquareSettings", frappe.get_doc("Square Settings", GATEWAY))

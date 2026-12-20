@@ -2,6 +2,8 @@
 """Square hold page (``?request=<Integration Request>``, from ``SquareSettings.get_hold_url``): the buyer's
 card is authorised for the request's amount, which is read from the request itself, never the query."""
 
+from typing import cast
+
 import frappe
 from frappe import _
 from frappe.utils import fmt_money
@@ -18,7 +20,7 @@ def get_context(context: frappe._dict[str, object]) -> None:
 			f"/login?redirect-to=/square_hold?request={frappe.form_dict.request}"
 		)
 		raise frappe.Redirect
-	log, data, settings = holds.pending(frappe.form_dict.get("request"), frappe.session.user)
+	log, data, settings = holds.pending(cast("str", frappe.form_dict.get("request")), frappe.session.user)
 	context.title = data.get("title") or _("Authorise your card")
 	context.request = log.name
 	context.waiting = log.status == "Queued"

@@ -84,7 +84,7 @@ class TestSquareClient(FrappeTestCase):
 		self.assertEqual(body["buyer_email_address"], "a@example.com")
 		self.assertNotIn("buyer_email_address", square_client.payment_body("t", 1, "CAD", "L", "R"))
 		self.assertEqual(
-			len(square_client.payment_body("t", 1, "CAD", "L", "R" * 60)["reference_id"]),
+			len(cast("str", square_client.payment_body("t", 1, "CAD", "L", "R" * 60)["reference_id"])),
 			square_client.REFERENCE_ID_MAX,
 		)
 

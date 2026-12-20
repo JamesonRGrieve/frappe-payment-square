@@ -76,7 +76,7 @@ def book_gift_card_part(
 		entry: PaymentEntry = request.create_payment_entry(submit=False)
 	finally:
 		request.outstanding_amount = outstanding
-	entry.paid_to = settings.gift_card_liability_account
+	entry.paid_to = cast("str", settings.gift_card_liability_account)
 	entry.mode_of_payment = settings.gift_card_mode_of_payment
 	entry.remarks = f"{entry.remarks} (Square gift card)"
 	entry.insert(ignore_permissions=True)

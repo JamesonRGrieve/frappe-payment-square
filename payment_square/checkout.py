@@ -103,7 +103,7 @@ class Charge:
 	def create(self, body: square_client.Json) -> square_client.Json:
 		payment = square_client.create_payment(self.settings.environment, self.token, body)
 		if payment.get("status") == APPROVED:
-			self.approved.append(payment["id"])
+			self.approved.append(cast("str", payment["id"]))
 		return payment
 
 	def release(self) -> None:
@@ -131,27 +131,34 @@ class Charge:
 		if not gift_card_source_id:
 			payment = self.create(self.body(source_id, self.amount, order_id=order_id, split=False))
 			done = payment.get("status") == COMPLETED
-			return Checkout("completed" if done else "failed", [payment["id"]], card_amount=self.amount)
+			return Checkout(
+				"completed" if done else "failed", [cast("str", payment["id"])], card_amount=self.amount
+			)
 		gift = self.create(
 			self.body(gift_card_source_id, self.amount, order_id=order_id, split=True, gift_card=True)
 		)
 		if gift.get("status") != APPROVED:
-			return Checkout("failed", [gift["id"]])
-		covered = square_client.from_minor_units(gift.get("amount_money") or {})
+			return Checkout("failed", [cast("str", gift["id"])])
+		covered = square_client.from_minor_units(cast("square_client.Money", gift.get("amount_money") or {}))
 		remaining = self.amount - covered
 		if remaining <= 0:
 			self.finish(order_id)
-			return Checkout("completed", [gift["id"]], gift_card_amount=self.amount)
+			return Checkout("completed", [cast("str", gift["id"])], gift_card_amount=self.amount)
 		if not source_id:
 			self.release()
-			return Checkout("needs_card", [gift["id"]], gift_card_amount=covered, remaining=remaining)
+			return Checkout(
+				"needs_card", [cast("str", gift["id"])], gift_card_amount=covered, remaining=remaining
+			)
 		card = self.create(self.body(source_id, remaining, order_id=order_id, split=True))
 		if card.get("status") != APPROVED:
 			self.release()
-			return Checkout("failed", [gift["id"], card["id"]])
+			return Checkout("failed", [cast("str", gift["id"]), cast("str", card["id"])])
 		self.finish(order_id)
 		return Checkout(
-			"completed", [gift["id"], card["id"]], gift_card_amount=covered, card_amount=remaining
+			"completed",
+			[cast("str", gift["id"]), cast("str", card["id"])],
+			gift_card_amount=covered,
+			card_amount=remaining,
 		)
 
 

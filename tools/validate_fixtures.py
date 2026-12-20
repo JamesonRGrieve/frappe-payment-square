@@ -15,7 +15,7 @@ import sys
 import urllib.parse
 from http import HTTPStatus
 from pathlib import Path
-from typing import Any
+from typing import cast
 
 from tools.openapi import ApiSpec, OpenApiValidator
 
@@ -49,7 +49,7 @@ def fetch_https(url: str) -> bytes:
 	return body
 
 
-def spec_document() -> dict[str, Any]:
+def spec_document() -> dict[str, object]:
 	if not SPEC_CACHE.is_file():
 		body = fetch_https(SPEC_URL)
 		SPEC_CACHE.parent.mkdir(parents=True, exist_ok=True)
@@ -57,13 +57,13 @@ def spec_document() -> dict[str, Any]:
 	document = json.loads(SPEC_CACHE.read_text())
 	if not isinstance(document, dict):
 		raise TypeError("The Square API document is not an object.")
-	return document
+	return cast("dict[str, object]", document)
 
 
 def check_exchange(
-	spec: ApiSpec, validator: OpenApiValidator, where: str, exchange: dict[str, Any]
+	spec: ApiSpec, validator: OpenApiValidator, where: str, exchange: dict[str, object]
 ) -> list[str]:
-	method, path = exchange["method"], exchange["path"]
+	method, path = cast("str", exchange["method"]), cast("str", exchange["path"])
 	if spec.operation(method, path) is None:
 		return [f"{where}: {method} {path} is not a Square operation"]
 	errors: list[str] = []
@@ -75,7 +75,7 @@ def check_exchange(
 		else:
 			errors += [f"{where} request: {e}" for e in validator.validate(request, schema)]
 	parameters = spec.query_parameters(method, path)
-	for name, value in (exchange.get("params") or {}).items():
+	for name, value in cast("dict[str, object]", exchange.get("params") or {}).items():
 		if name not in parameters:
 			errors.append(f"{where} params: {name} is not a parameter of {method} {path}")
 		else:
