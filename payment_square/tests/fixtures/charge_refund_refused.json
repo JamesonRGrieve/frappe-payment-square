@@ -1,0 +1,27 @@
+{
+ "description": "The payment is already refunded.",
+ "exchanges": [
+  {
+   "method": "POST",
+   "path": "/v2/refunds",
+   "request": {
+    "idempotency_key": "<any>",
+    "payment_id": "TP1",
+    "amount_money": {
+     "amount": 4200,
+     "currency": "USD"
+    }
+   },
+   "status": 400,
+   "response": {
+    "errors": [
+     {
+      "category": "REFUND_ERROR",
+      "code": "REFUND_ALREADY_PENDING",
+      "detail": "Already."
+     }
+    ]
+   }
+  }
+ ]
+}

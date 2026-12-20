@@ -1,0 +1,27 @@
+{
+ "description": "Square refuses the token.",
+ "exchanges": [
+  {
+   "method": "POST",
+   "path": "/v2/refunds",
+   "request": {
+    "idempotency_key": "<any>",
+    "payment_id": "TP1",
+    "amount_money": {
+     "amount": 4200,
+     "currency": "USD"
+    }
+   },
+   "status": 401,
+   "response": {
+    "errors": [
+     {
+      "category": "AUTHENTICATION_ERROR",
+      "code": "UNAUTHORIZED",
+      "detail": "No."
+     }
+    ]
+   }
+  }
+ ]
+}

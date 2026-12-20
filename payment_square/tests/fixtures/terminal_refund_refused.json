@@ -1,0 +1,20 @@
+{
+ "description": "Square refuses the token.",
+ "exchanges": [
+  {
+   "method": "GET",
+   "path": "/v2/payments/TP1",
+   "request": null,
+   "status": 401,
+   "response": {
+    "errors": [
+     {
+      "category": "AUTHENTICATION_ERROR",
+      "code": "UNAUTHORIZED",
+      "detail": "No."
+     }
+    ]
+   }
+  }
+ ]
+}

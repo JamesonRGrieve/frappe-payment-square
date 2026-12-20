@@ -455,6 +455,211 @@ write(
 		}
 	],
 )
+
+
+def checkout(state: str, **fields: object) -> Json:
+	return {
+		"checkout": {
+			"id": "CHECKOUT-1",
+			"amount_money": m(4200),
+			"reference_id": "till-1",
+			"note": "INV-1",
+			"device_options": {"device_id": "DEVICE1", "tip_settings": {"allow_tipping": False}},
+			"status": state,
+			"created_at": CREATED,
+			"updated_at": CREATED,
+			**fields,
+		}
+	}
+
+
+def send_checkout(response: Json, status: int = 200) -> Json:
+	return {
+		"method": "POST",
+		"path": "/v2/terminals/checkouts",
+		"request": {
+			"idempotency_key": ANY,
+			"checkout": {
+				"amount_money": m(4200),
+				"reference_id": ANY,
+				"note": ANY,
+				"device_options": {"device_id": "DEVICE1", "tip_settings": {"allow_tipping": False}},
+			},
+		},
+		"status": status,
+		"response": response,
+	}
+
+
+def look(path: str, response: Json, *, cancel: bool = False, status: int = 200) -> Json:
+	return {
+		"method": "POST" if cancel else "GET",
+		"path": f"{path}/cancel" if cancel else path,
+		"request": None,
+		"status": status,
+		"response": response,
+	}
+
+
+def api_error() -> Json:
+	return {"errors": [{"category": "API_ERROR", "code": "INTERNAL_SERVER_ERROR", "detail": "Failed."}]}
+
+
+def bad_request(code: str) -> Json:
+	return {"errors": [{"category": "INVALID_REQUEST_ERROR", "code": code, "detail": "Not possible."}]}
+
+
+def terminal_refund(state: str, **fields: object) -> Json:
+	return {
+		"refund": {
+			"id": "TREFUND-01",
+			"payment_id": "TP1",
+			"order_id": "ORDER1",
+			"amount_money": m(4200),
+			"reason": "INV-1",
+			"device_id": "DEVICE1",
+			"status": state,
+			"created_at": CREATED,
+			"updated_at": CREATED,
+			**fields,
+		}
+	}
+
+
+def refund_without_card(response: Json, status: int = 200) -> Json:
+	return {
+		"method": "POST",
+		"path": "/v2/refunds",
+		"request": {"idempotency_key": ANY, "payment_id": "TP1", "amount_money": m(4200)},
+		"status": status,
+		"response": response,
+	}
+
+
+def made_refund(state: str) -> Json:
+	return {
+		"refund": {
+			"id": "REFUND1",
+			"status": state,
+			"amount_money": m(4200),
+			"payment_id": "TP1",
+			"created_at": CREATED,
+		}
+	}
+
+
+CHECKOUT_PATH, REFUND_PATH = "/v2/terminals/checkouts/CHECKOUT-1", "/v2/terminals/refunds/TREFUND-01"
+PAID_BY_VISA = look("/v2/payments/TP1", {"payment": payment("TP1", "COMPLETED", 4200)})
+PAID_BY_INTERAC = look("/v2/payments/TP1", {"payment": payment("TP1", "COMPLETED", 4200, "INTERAC")})
+SEND_REFUND: Json = {
+	"method": "POST",
+	"path": "/v2/terminals/refunds",
+	"request": {
+		"idempotency_key": ANY,
+		"refund": {
+			"payment_id": "TP1",
+			"amount_money": m(4200),
+			"reason": ANY,
+			"device_id": "DEVICE1",
+		},
+	},
+}
+
+write("terminal_sent", "An amount goes to a terminal.", [send_checkout(checkout("PENDING"))])
+write("terminal_unsettled", "Square fails while taking a checkout.", [send_checkout(api_error(), 500)])
+write("terminal_refused", "Square doesn't know the device.", [send_checkout(bad_request("NOT_FOUND"), 400)])
+write("terminal_waiting", "The customer is at the terminal.", [look(CHECKOUT_PATH, checkout("IN_PROGRESS"))])
+write(
+	"terminal_paid",
+	"The customer paid.",
+	[look(CHECKOUT_PATH, checkout("COMPLETED", payment_ids=["TP1"])), PAID_BY_VISA],
+)
+write(
+	"terminal_check_unsettled",
+	"Square fails while asked about a checkout.",
+	[look(CHECKOUT_PATH, api_error(), status=500)],
+)
+write(
+	"terminal_check_refused",
+	"Square refuses the question.",
+	[look(CHECKOUT_PATH, unauthorized(), status=401)],
+)
+write(
+	"terminal_cancelling",
+	"The terminal is asked to stop.",
+	[look(CHECKOUT_PATH, checkout("CANCEL_REQUESTED"), cancel=True)],
+)
+write(
+	"terminal_cancelled",
+	"The checkout ended without a payment.",
+	[look(CHECKOUT_PATH, checkout("CANCELED", cancel_reason="SELLER_CANCELED"))],
+)
+write(
+	"terminal_cancel_too_late",
+	"The customer paid before the cancellation.",
+	[look(CHECKOUT_PATH, bad_request("BAD_REQUEST"), cancel=True, status=400)],
+)
+write(
+	"terminal_refund_visa",
+	"Square refunds a credit card without the card.",
+	[PAID_BY_VISA, refund_without_card(made_refund("PENDING"))],
+)
+write(
+	"terminal_refund_visa_rejected",
+	"Square rejects the refund.",
+	[PAID_BY_VISA, refund_without_card(made_refund("REJECTED"))],
+)
+write(
+	"terminal_refund_interac",
+	"An Interac refund goes to the terminal.",
+	[PAID_BY_INTERAC, {**SEND_REFUND, "response": terminal_refund("PENDING")}],
+)
+write(
+	"terminal_refund_unsettled",
+	"Square fails while taking a refund.",
+	[PAID_BY_INTERAC, {**SEND_REFUND, "status": 500, "response": api_error()}],
+)
+write(
+	"terminal_refund_refused",
+	"Square refuses the token.",
+	[look("/v2/payments/TP1", unauthorized(), status=401)],
+)
+write(
+	"terminal_refund_waiting",
+	"The customer is to present their card.",
+	[look(REFUND_PATH, terminal_refund("IN_PROGRESS"))],
+)
+write(
+	"terminal_refund_paid",
+	"The refund is on the customer's card.",
+	[look(REFUND_PATH, terminal_refund("COMPLETED", refund_id="REFUND1"))],
+)
+write(
+	"terminal_refund_cancelled",
+	"The refund timed out.",
+	[look(REFUND_PATH, terminal_refund("CANCELED", cancel_reason="TIMED_OUT"))],
+)
+write(
+	"charge_refunded",
+	"A payment is refunded without its card.",
+	[refund_without_card(made_refund("COMPLETED"))],
+)
+write("charge_refund_unsettled", "Square fails while refunding.", [refund_without_card(api_error(), 500)])
+write(
+	"charge_refund_refused",
+	"The payment is already refunded.",
+	[
+		refund_without_card(
+			{
+				"errors": [
+					{"category": "REFUND_ERROR", "code": "REFUND_ALREADY_PENDING", "detail": "Already."}
+				]
+			},
+			400,
+		)
+	],
+)
+write("charge_refund_unauthorized", "Square refuses the token.", [refund_without_card(unauthorized(), 401)])
 write(
 	"location",
 	"The Settings' connection test: RetrieveLocation answers with the account's location.",

@@ -1,0 +1,36 @@
+{
+ "description": "Square doesn't know the device.",
+ "exchanges": [
+  {
+   "method": "POST",
+   "path": "/v2/terminals/checkouts",
+   "request": {
+    "idempotency_key": "<any>",
+    "checkout": {
+     "amount_money": {
+      "amount": 4200,
+      "currency": "USD"
+     },
+     "reference_id": "<any>",
+     "note": "<any>",
+     "device_options": {
+      "device_id": "DEVICE1",
+      "tip_settings": {
+       "allow_tipping": false
+      }
+     }
+    }
+   },
+   "status": 400,
+   "response": {
+    "errors": [
+     {
+      "category": "INVALID_REQUEST_ERROR",
+      "code": "NOT_FOUND",
+      "detail": "Not possible."
+     }
+    ]
+   }
+  }
+ ]
+}

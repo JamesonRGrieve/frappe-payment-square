@@ -1,0 +1,62 @@
+{
+ "description": "Square fails while taking a refund.",
+ "exchanges": [
+  {
+   "method": "GET",
+   "path": "/v2/payments/TP1",
+   "request": null,
+   "status": 200,
+   "response": {
+    "payment": {
+     "id": "TP1",
+     "created_at": "2026-10-20T10:00:00Z",
+     "updated_at": "2026-10-20T10:00:00Z",
+     "amount_money": {
+      "amount": 4200,
+      "currency": "USD"
+     },
+     "approved_money": {
+      "amount": 4200,
+      "currency": "USD"
+     },
+     "status": "COMPLETED",
+     "source_type": "CARD",
+     "card_details": {
+      "status": "CAPTURED",
+      "card": {
+       "card_brand": "INTERAC",
+       "last_4": "0000"
+      }
+     },
+     "location_id": "LTEST"
+    }
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v2/terminals/refunds",
+   "request": {
+    "idempotency_key": "<any>",
+    "refund": {
+     "payment_id": "TP1",
+     "amount_money": {
+      "amount": 4200,
+      "currency": "USD"
+     },
+     "reason": "<any>",
+     "device_id": "DEVICE1"
+    }
+   },
+   "status": 500,
+   "response": {
+    "errors": [
+     {
+      "category": "API_ERROR",
+      "code": "INTERNAL_SERVER_ERROR",
+      "detail": "Failed."
+     }
+    ]
+   }
+  }
+ ]
+}

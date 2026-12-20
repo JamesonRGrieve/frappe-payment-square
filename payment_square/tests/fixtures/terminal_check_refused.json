@@ -1,0 +1,20 @@
+{
+ "description": "Square refuses the question.",
+ "exchanges": [
+  {
+   "method": "GET",
+   "path": "/v2/terminals/checkouts/CHECKOUT-1",
+   "request": null,
+   "status": 401,
+   "response": {
+    "errors": [
+     {
+      "category": "AUTHENTICATION_ERROR",
+      "code": "UNAUTHORIZED",
+      "detail": "No."
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,65 @@
+{
+ "description": "The customer paid.",
+ "exchanges": [
+  {
+   "method": "GET",
+   "path": "/v2/terminals/checkouts/CHECKOUT-1",
+   "request": null,
+   "status": 200,
+   "response": {
+    "checkout": {
+     "id": "CHECKOUT-1",
+     "amount_money": {
+      "amount": 4200,
+      "currency": "USD"
+     },
+     "reference_id": "till-1",
+     "note": "INV-1",
+     "device_options": {
+      "device_id": "DEVICE1",
+      "tip_settings": {
+       "allow_tipping": false
+      }
+     },
+     "status": "COMPLETED",
+     "created_at": "2026-10-20T10:00:00Z",
+     "updated_at": "2026-10-20T10:00:00Z",
+     "payment_ids": [
+      "TP1"
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/v2/payments/TP1",
+   "request": null,
+   "status": 200,
+   "response": {
+    "payment": {
+     "id": "TP1",
+     "created_at": "2026-10-20T10:00:00Z",
+     "updated_at": "2026-10-20T10:00:00Z",
+     "amount_money": {
+      "amount": 4200,
+      "currency": "USD"
+     },
+     "approved_money": {
+      "amount": 4200,
+      "currency": "USD"
+     },
+     "status": "COMPLETED",
+     "source_type": "CARD",
+     "card_details": {
+      "status": "CAPTURED",
+      "card": {
+       "card_brand": "VISA",
+       "last_4": "0000"
+      }
+     },
+     "location_id": "LTEST"
+    }
+   }
+  }
+ ]
+}

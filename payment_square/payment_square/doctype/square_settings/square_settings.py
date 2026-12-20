@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 	from payment_square.cards import CardCharge, CardRequest
 	from payment_square.checkout import Checkout
 	from payment_square.holds import HoldRequest
+	from payment_square.terminals import CardRefund, TerminalPayment, TerminalRequest
 
 GATEWAY_PREFIX = "Square-"
 # Square accepts payments only in the seller account's own currency; these are the countries it
@@ -47,6 +48,7 @@ class SquareSettings(Document):
 
 	if TYPE_CHECKING:
 		from frappe.types import DF
+		from payment_square.payment_square.doctype.square_terminal.square_terminal import SquareTerminal
 
 		accept_gift_cards: DF.Check
 		access_token: DF.Password
@@ -60,6 +62,7 @@ class SquareSettings(Document):
 		last_webhook_received: DF.Datetime | None
 		last_webhook_type: DF.Data | None
 		location_id: DF.Data
+		terminals: DF.Table[SquareTerminal]
 		webhook_signature_key: DF.Password | None
 	# end: auto-generated types
 
@@ -154,6 +157,43 @@ class SquareSettings(Document):
 		from payment_square import cards
 
 		cards.forget(self, card_reference)
+
+	# The card terminal contract every Zephyrex gateway implements; see payment_square.terminals.
+	def start_terminal_payment(self, **request: Unpack[TerminalRequest]) -> TerminalPayment:
+		from payment_square import terminals
+
+		self.validate_transaction_currency(request["currency"])
+		return terminals.start_payment(self, **request)
+
+	def start_terminal_refund(
+		self, payment_reference: str, **request: Unpack[TerminalRequest]
+	) -> TerminalPayment:
+		from payment_square import terminals
+
+		self.validate_transaction_currency(request["currency"])
+		return terminals.start_refund(self, payment_reference, **request)
+
+	def check_terminal_payment(self, terminal_reference: str) -> TerminalPayment:
+		from payment_square import terminals
+
+		return terminals.check(self, terminal_reference)
+
+	def cancel_terminal_payment(self, terminal_reference: str) -> TerminalPayment:
+		from payment_square import terminals
+
+		return terminals.cancel(self, terminal_reference)
+
+	def refund_charge(
+		self,
+		payment_reference: str,
+		amount: square_client.Amount,
+		currency: str,
+		refund_reference: str,
+		reason: str = "",
+	) -> CardRefund:
+		from payment_square import terminals
+
+		return terminals.refund_charge(self, payment_reference, amount, currency, refund_reference, reason)
 
 	def refund(
 		self, payment_id: str, amount: square_client.Amount, currency: str, reason: str = ""

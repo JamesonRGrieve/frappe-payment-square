@@ -1,0 +1,27 @@
+{
+ "description": "The customer is to present their card.",
+ "exchanges": [
+  {
+   "method": "GET",
+   "path": "/v2/terminals/refunds/TREFUND-01",
+   "request": null,
+   "status": 200,
+   "response": {
+    "refund": {
+     "id": "TREFUND-01",
+     "payment_id": "TP1",
+     "order_id": "ORDER1",
+     "amount_money": {
+      "amount": 4200,
+      "currency": "USD"
+     },
+     "reason": "INV-1",
+     "device_id": "DEVICE1",
+     "status": "IN_PROGRESS",
+     "created_at": "2026-10-20T10:00:00Z",
+     "updated_at": "2026-10-20T10:00:00Z"
+    }
+   }
+  }
+ ]
+}

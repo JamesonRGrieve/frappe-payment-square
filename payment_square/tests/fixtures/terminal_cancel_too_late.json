@@ -1,0 +1,20 @@
+{
+ "description": "The customer paid before the cancellation.",
+ "exchanges": [
+  {
+   "method": "POST",
+   "path": "/v2/terminals/checkouts/CHECKOUT-1/cancel",
+   "request": null,
+   "status": 400,
+   "response": {
+    "errors": [
+     {
+      "category": "INVALID_REQUEST_ERROR",
+      "code": "BAD_REQUEST",
+      "detail": "Not possible."
+     }
+    ]
+   }
+  }
+ ]
+}

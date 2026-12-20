@@ -1,0 +1,27 @@
+{
+ "description": "Square fails while refunding.",
+ "exchanges": [
+  {
+   "method": "POST",
+   "path": "/v2/refunds",
+   "request": {
+    "idempotency_key": "<any>",
+    "payment_id": "TP1",
+    "amount_money": {
+     "amount": 4200,
+     "currency": "USD"
+    }
+   },
+   "status": 500,
+   "response": {
+    "errors": [
+     {
+      "category": "API_ERROR",
+      "code": "INTERNAL_SERVER_ERROR",
+      "detail": "Failed."
+     }
+    ]
+   }
+  }
+ ]
+}

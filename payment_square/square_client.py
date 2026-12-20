@@ -23,9 +23,10 @@ REQUEST_TIMEOUT_SECONDS = 30
 IDEMPOTENCY_KEY_MAX = 45  # Square's limit
 REFERENCE_ID_MAX = 40
 NOTE_MAX = 500
+REASON_MAX = 192
 NAME_MAX = 300
 TOO_MANY_REQUESTS, SERVER_ERROR = 429, 500
-PAYMENT_METHOD_ERROR = "PAYMENT_METHOD_ERROR"
+PAYMENT_METHOD_ERROR, REFUND_ERROR = "PAYMENT_METHOD_ERROR", "REFUND_ERROR"
 # An auction hold (frappe-auction's "Authorize at Bid"): a card payment approved but not completed, which
 # Square cancels by itself after HOLD_DAYS. Square's ceiling for card-not-present delayed capture is 7 days.
 HOLD_DAYS = 6
@@ -112,6 +113,11 @@ class SquareError(Exception):
 	def is_refused_card(self) -> bool:
 		"""The card was refused, so nothing was taken."""
 		return any(error.get("category") == PAYMENT_METHOD_ERROR for error in self.errors)
+
+	@property
+	def is_refused_refund(self) -> bool:
+		"""Square won't make this refund (already refunded, too old, not enough balance)."""
+		return any(error.get("category") == REFUND_ERROR for error in self.errors)
 
 	@property
 	def is_unsettled(self) -> bool:
@@ -224,6 +230,36 @@ def saved_card_payment_body(
 	return body
 
 
+def terminal_checkout_body(
+	terminal: str, amount: Amount, currency: str, charge_reference: str, description: str
+) -> Json:
+	"""A CreateTerminalCheckout body. No tip screen: the till asked for the invoice's amount, and that's what is paid."""
+	return {
+		"idempotency_key": idempotency_key("terminal checkout", charge_reference),
+		"checkout": {
+			"amount_money": {"amount": to_minor_units(amount, currency), "currency": currency.upper()},
+			"reference_id": charge_reference[:REFERENCE_ID_MAX],
+			"note": description[:NOTE_MAX],
+			"device_options": {"device_id": terminal, "tip_settings": {"allow_tipping": False}},
+		},
+	}
+
+
+def terminal_refund_body(
+	payment_id: str, terminal: str, amount: Amount, currency: str, charge_reference: str, description: str
+) -> Json:
+	"""A CreateTerminalRefund body: the customer presents the Interac card they paid with."""
+	return {
+		"idempotency_key": idempotency_key("terminal refund", charge_reference),
+		"refund": {
+			"payment_id": payment_id,
+			"amount_money": {"amount": to_minor_units(amount, currency), "currency": currency.upper()},
+			"reason": description[:REASON_MAX],
+			"device_id": terminal,
+		},
+	}
+
+
 def update_amount_body(payment_id: str, amount: Amount, currency: str) -> Json:
 	"""An UpdatePayment body lowering an approved payment's amount before it is completed."""
 	return {
@@ -241,7 +277,7 @@ def refund_body(payment_id: str, amount: Amount, currency: str, reason: str = ""
 		"amount_money": {"amount": to_minor_units(amount, currency), "currency": currency.upper()},
 	}
 	if reason:
-		body["reason"] = reason[:192]
+		body["reason"] = reason[:REASON_MAX]
 	return body
 
 
@@ -382,3 +418,20 @@ def pay_order(environment: str, access_token: str, order_id: str, payment_ids: S
 
 def refund_payment(environment: str, access_token: str, body: Json) -> Json:
 	return cast("Json", _post(environment, access_token, "/v2/refunds", body)["refund"])
+
+
+def create_terminal_checkout(environment: str, access_token: str, body: Json) -> Json:
+	return cast("Json", _post(environment, access_token, "/v2/terminals/checkouts", body)["checkout"])
+
+
+def create_terminal_refund(environment: str, access_token: str, body: Json) -> Json:
+	return cast("Json", _post(environment, access_token, "/v2/terminals/refunds", body)["refund"])
+
+
+def get_terminal_request(environment: str, access_token: str, kind: str, name: str) -> Json:
+	"""A terminal ``checkout`` or ``refund`` (``kind``) as it stands."""
+	return cast("Json", _call("GET", environment, access_token, f"/v2/terminals/{kind}s/{name}", None)[kind])
+
+
+def cancel_terminal_request(environment: str, access_token: str, kind: str, name: str) -> Json:
+	return cast("Json", _post(environment, access_token, f"/v2/terminals/{kind}s/{name}/cancel", None)[kind])

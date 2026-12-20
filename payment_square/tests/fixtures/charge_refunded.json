@@ -1,0 +1,30 @@
+{
+ "description": "A payment is refunded without its card.",
+ "exchanges": [
+  {
+   "method": "POST",
+   "path": "/v2/refunds",
+   "request": {
+    "idempotency_key": "<any>",
+    "payment_id": "TP1",
+    "amount_money": {
+     "amount": 4200,
+     "currency": "USD"
+    }
+   },
+   "status": 200,
+   "response": {
+    "refund": {
+     "id": "REFUND1",
+     "status": "COMPLETED",
+     "amount_money": {
+      "amount": 4200,
+      "currency": "USD"
+     },
+     "payment_id": "TP1",
+     "created_at": "2026-10-20T10:00:00Z"
+    }
+   }
+  }
+ ]
+}
