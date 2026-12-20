@@ -13,8 +13,9 @@ from typing import TYPE_CHECKING, TypedDict, cast
 
 import frappe
 from frappe import _
+from frappe.rate_limiter import rate_limit
 from frappe.utils import fmt_money, now_datetime
-from payment_square import square_client
+from payment_square import cards, square_client
 from payment_square.checkout import GIFT_CARD_BRAND
 from payment_square.payment_square.doctype.square_settings.square_settings import GATEWAY_PREFIX
 
@@ -48,6 +49,8 @@ class RefundOutput(TypedDict, total=False):
 PAYABLE_STATUSES = ("Requested", "Initiated", "Partially Paid")
 SUCCESS_PAGE = "payment-success"
 FAILED_PAGE = "payment-failed"
+# Per visitor address.
+CARD_SAVES_PER_HOUR = 20
 
 
 def payable_request(name: str) -> tuple[PaymentRequest, SquareSettings]:
@@ -235,3 +238,11 @@ def authorize_hold(request: str, source_id: str) -> dict[str, object]:
 	from payment_square import holds
 
 	return holds.authorize(request, source_id, frappe.session.user)
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+@rate_limit(limit=CARD_SAVES_PER_HOUR, seconds=60 * 60)
+def save_card(request: str, key: str, source_id: str) -> cards.SaveResult:
+	"""The card page tokenised the customer's card: keep it with Square for whoever asked. The link's key is the
+	permission, and the limits keep the page from being used to test stolen cards."""
+	return cards.save(request, key, source_id)

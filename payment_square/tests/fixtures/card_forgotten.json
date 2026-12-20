@@ -1,0 +1,24 @@
+{
+ "description": "A saved card is disabled.",
+ "exchanges": [
+  {
+   "method": "POST",
+   "path": "/v2/cards/ccof:CARD1/disable",
+   "request": null,
+   "response": {
+    "card": {
+     "id": "ccof:CARD1",
+     "card_brand": "AMERICAN_EXPRESS",
+     "last_4": "1111",
+     "exp_month": 2,
+     "exp_year": 2028,
+     "customer_id": "CUST1",
+     "reference_id": "permission-1",
+     "enabled": false,
+     "version": 2,
+     "disabled_at": "2026-10-20T10:00:00Z"
+    }
+   }
+  }
+ ]
+}

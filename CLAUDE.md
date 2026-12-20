@@ -32,6 +32,20 @@ links and frappe-webshop checkout). Requires `payments` and `erpnext`.
 3. `capture_hold`: GetPayment; lower the amount with UpdatePayment (PUT) when capturing less than approved; then
    CompletePayment. More than approved is refused. `release_hold`: CancelPayment.
 
+## Saved cards
+
+The contract every Zephyrex gateway implements (`payment_square/cards.py`; App Map, Zephyrex SOP page 37680):
+
+1. `get_card_url(**request)` records an Integration Request (service `Square Card`) and returns
+   `/square_card?request=<IR>&key=<secret>`. Guests may use it: the key is the permission, a link lasts 7 days and
+   ends after 5 refused cards. `api.save_card` → `cards.save`: CreateCustomer, then CreateCard, then
+   `on_saved(docname, {reference, brand, last_four, expires_on})`.
+2. `charge_card(card_reference, amount, currency, charge_reference, description)` → `paid`, `declined` or `unknown`.
+   The idempotency key is the `charge_reference` alone: after `unknown`, ask again with the same one.
+3. `forget_card`: DisableCard.
+
+Sandbox check before any use: save, charge, decline, expire, forget, refund, and a repeated charge reference.
+
 ## Rules
 
 - No Square SDK dependency: `square_client.py` holds the request shapes and the two HTTP calls (30 s timeout).

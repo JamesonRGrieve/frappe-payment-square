@@ -1,0 +1,51 @@
+{
+ "description": "Square answers with a payment that failed.",
+ "exchanges": [
+  {
+   "method": "POST",
+   "path": "/v2/payments",
+   "request": {
+    "source_id": "ccof:CARD1",
+    "idempotency_key": "<any>",
+    "amount_money": {
+     "amount": 4200,
+     "currency": "USD"
+    },
+    "location_id": "LTEST",
+    "reference_id": "charge-1",
+    "autocomplete": true,
+    "note": "December dues",
+    "customer_id": "CUST1",
+    "customer_details": {
+     "customer_initiated": false,
+     "seller_keyed_in": false
+    }
+   },
+   "response": {
+    "payment": {
+     "id": "SP2",
+     "created_at": "2026-10-20T10:00:00Z",
+     "updated_at": "2026-10-20T10:00:00Z",
+     "amount_money": {
+      "amount": 4200,
+      "currency": "USD"
+     },
+     "approved_money": {
+      "amount": 4200,
+      "currency": "USD"
+     },
+     "status": "FAILED",
+     "source_type": "CARD",
+     "card_details": {
+      "status": "FAILED",
+      "card": {
+       "card_brand": "VISA",
+       "last_4": "0000"
+      }
+     },
+     "location_id": "LTEST"
+    }
+   }
+  }
+ ]
+}

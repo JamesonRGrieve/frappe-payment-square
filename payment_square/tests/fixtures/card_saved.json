@@ -1,0 +1,47 @@
+{
+ "description": "A customer's card is kept: a customer is made, then the card stored under it.",
+ "exchanges": [
+  {
+   "method": "POST",
+   "path": "/v2/customers",
+   "request": {
+    "idempotency_key": "<any>",
+    "given_name": "Robin Buyer",
+    "reference_id": "permission-1",
+    "email_address": "buyer@example.com"
+   },
+   "response": {
+    "customer": {
+     "id": "CUST1",
+     "given_name": "Robin Buyer",
+     "email_address": "buyer@example.com"
+    }
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v2/cards",
+   "request": {
+    "idempotency_key": "<any>",
+    "source_id": "cnon:save",
+    "card": {
+     "customer_id": "CUST1",
+     "reference_id": "permission-1"
+    }
+   },
+   "response": {
+    "card": {
+     "id": "ccof:CARD1",
+     "card_brand": "AMERICAN_EXPRESS",
+     "last_4": "1111",
+     "exp_month": 2,
+     "exp_year": 2028,
+     "customer_id": "CUST1",
+     "reference_id": "permission-1",
+     "enabled": true,
+     "version": 1
+    }
+   }
+  }
+ ]
+}

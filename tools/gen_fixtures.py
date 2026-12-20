@@ -334,6 +334,127 @@ write(
 		cancel("HP2", 5000, "VISA"),
 	],
 )
+
+
+# Saved cards: a card kept for a customer, charged while they are away, and disabled.
+def declined(code: str) -> Json:
+	return {"errors": [{"category": "PAYMENT_METHOD_ERROR", "code": code, "detail": "Declined."}]}
+
+
+def unauthorized() -> Json:
+	return {"errors": [{"category": "AUTHENTICATION_ERROR", "code": "UNAUTHORIZED", "detail": "No."}]}
+
+
+SAVED_CARD: Json = {
+	"id": "ccof:CARD1",
+	"card_brand": "AMERICAN_EXPRESS",
+	"last_4": "1111",
+	"exp_month": 2,
+	"exp_year": 2028,
+	"customer_id": "CUST1",
+	"reference_id": "permission-1",
+	"enabled": True,
+	"version": 1,
+}
+NEW_CUSTOMER: Json = {
+	"method": "POST",
+	"path": "/v2/customers",
+	"request": {
+		"idempotency_key": ANY,
+		"given_name": "Robin Buyer",
+		"reference_id": "permission-1",
+		"email_address": EMAIL,
+	},
+	"response": {"customer": {"id": "CUST1", "given_name": "Robin Buyer", "email_address": EMAIL}},
+}
+
+
+def store_card(source: str, response: Json, status: int = 200) -> Json:
+	exchange: Json = {
+		"method": "POST",
+		"path": "/v2/cards",
+		"request": {
+			"idempotency_key": ANY,
+			"source_id": source,
+			"card": {"customer_id": "CUST1", "reference_id": "permission-1"},
+		},
+		"response": response,
+	}
+	if status != 200:
+		exchange["status"] = status
+	return exchange
+
+
+def charge_saved(response: Json, status: int = 200) -> Json:
+	exchange: Json = {
+		"method": "POST",
+		"path": "/v2/payments",
+		"request": {
+			"source_id": "ccof:CARD1",
+			"idempotency_key": ANY,
+			"amount_money": m(4200),
+			"location_id": LOCATION,
+			"reference_id": "charge-1",
+			"autocomplete": True,
+			"note": "December dues",
+			"customer_id": "CUST1",
+			"customer_details": {"customer_initiated": False, "seller_keyed_in": False},
+		},
+		"response": response,
+	}
+	if status != 200:
+		exchange["status"] = status
+	return exchange
+
+
+write(
+	"card_saved",
+	"A customer's card is kept: a customer is made, then the card stored under it.",
+	[NEW_CUSTOMER, store_card("cnon:save", {"card": SAVED_CARD})],
+)
+write(
+	"card_save_refused",
+	"The card to keep is refused.",
+	[NEW_CUSTOMER, store_card("cnon:bad", declined("CARD_DECLINED"), 400)],
+)
+write(
+	"card_save_unauthorized",
+	"Square refuses the token itself, which says nothing about the card.",
+	[{**NEW_CUSTOMER, "status": 401, "response": unauthorized()}],
+)
+write(
+	"card_charged",
+	"A saved card is charged while its customer is away.",
+	[charge_saved({"payment": payment("SP1", "COMPLETED", 4200)})],
+)
+write("card_charge_declined", "A saved card has expired.", [charge_saved(declined("CARD_EXPIRED"), 400)])
+write(
+	"card_charge_failed",
+	"Square answers with a payment that failed.",
+	[charge_saved({"payment": payment("SP2", "FAILED", 4200)})],
+)
+write(
+	"card_charge_unsettled",
+	"Square fails without saying whether the card was charged.",
+	[
+		charge_saved(
+			{"errors": [{"category": "API_ERROR", "code": "INTERNAL_SERVER_ERROR", "detail": "Failed."}]}, 500
+		)
+	],
+)
+write("card_charge_unauthorized", "Square refuses the token.", [charge_saved(unauthorized(), 401)])
+write(
+	"card_forgotten",
+	"A saved card is disabled.",
+	[
+		{
+			"method": "POST",
+			"path": "/v2/cards/ccof:CARD1/disable",
+			"request": None,
+			"response": {"card": {**SAVED_CARD, "enabled": False, "disabled_at": CREATED, "version": 2}},
+		}
+	],
+)
 write(
 	"location",
 	"The Settings' connection test: RetrieveLocation answers with the account's location.",

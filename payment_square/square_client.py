@@ -23,6 +23,9 @@ REQUEST_TIMEOUT_SECONDS = 30
 IDEMPOTENCY_KEY_MAX = 45  # Square's limit
 REFERENCE_ID_MAX = 40
 NOTE_MAX = 500
+NAME_MAX = 300
+TOO_MANY_REQUESTS, SERVER_ERROR = 429, 500
+PAYMENT_METHOD_ERROR = "PAYMENT_METHOD_ERROR"
 # An auction hold (frappe-auction's "Authorize at Bid"): a card payment approved but not completed, which
 # Square cancels by itself after HOLD_DAYS. Square's ceiling for card-not-present delayed capture is 7 days.
 HOLD_DAYS = 6
@@ -89,9 +92,31 @@ type Amount = Decimal | float | int | str
 class SquareError(Exception):
 	"""A Square API call failed; ``detail`` is Square's error list (safe to log, never shown to buyers)."""
 
-	def __init__(self, message: str, detail: object = None) -> None:
+	def __init__(self, message: str, detail: object = None, status: int = 0) -> None:
 		super().__init__(message)
 		self.detail = detail
+		self.status = status
+
+	@property
+	def errors(self) -> list[Json]:
+		"""Square's error list, empty when it sent none."""
+		listed = cast("list[object]", self.detail) if isinstance(self.detail, list) else []
+		return [cast("Json", error) for error in listed if isinstance(error, dict)]
+
+	@property
+	def codes(self) -> str:
+		"""Square's error codes (``CARD_DECLINED``, ``CARD_EXPIRED``…)."""
+		return ", ".join(str(error.get("code") or "") for error in self.errors)
+
+	@property
+	def is_refused_card(self) -> bool:
+		"""The card was refused, so nothing was taken."""
+		return any(error.get("category") == PAYMENT_METHOD_ERROR for error in self.errors)
+
+	@property
+	def is_unsettled(self) -> bool:
+		"""Square failed or was too busy: the request may or may not have been carried out."""
+		return self.status == TOO_MANY_REQUESTS or self.status >= SERVER_ERROR
 
 
 def to_minor_units(amount: Amount, currency: str) -> int:
@@ -157,6 +182,45 @@ def hold_body(
 	body = payment_body(source_id, amount, currency, location_id, reference_id, note, buyer_email, split=True)
 	body["delay_action"] = "CANCEL"
 	body["delay_duration"] = HOLD_DELAY_DURATION
+	return body
+
+
+def customer_body(request: str, name: str, email: str, reference_id: str) -> Json:
+	"""A CreateCustomer body: Square keeps a saved card under a customer. A retry of ``request`` makes no second one."""
+	body: Json = {
+		"idempotency_key": idempotency_key("customer", request),
+		"given_name": name[:NAME_MAX],
+		"reference_id": reference_id[:REFERENCE_ID_MAX],
+	}
+	if email:
+		body["email_address"] = email
+	return body
+
+
+def card_body(source_id: str, customer_id: str, reference_id: str) -> Json:
+	"""A CreateCard body: the tokenised card kept for ``customer_id``."""
+	return {
+		"idempotency_key": idempotency_key("card", customer_id, source_id),
+		"source_id": source_id,
+		"card": {"customer_id": customer_id, "reference_id": reference_id[:REFERENCE_ID_MAX]},
+	}
+
+
+def saved_card_payment_body(
+	customer_id: str,
+	card_id: str,
+	amount: Amount,
+	currency: str,
+	location_id: str,
+	charge_reference: str,
+	note: str = "",
+) -> Json:
+	"""A CreatePayment body on a saved card, made by the seller while the customer is away. The idempotency key is
+	the charge's reference alone, so a repeat can't charge again, whatever else changed."""
+	body = payment_body(card_id, amount, currency, location_id, charge_reference, note)
+	body["idempotency_key"] = idempotency_key("saved card", charge_reference)
+	body["customer_id"] = customer_id
+	body["customer_details"] = {"customer_initiated": False, "seller_keyed_in": False}
 	return body
 
 
@@ -249,7 +313,9 @@ def _call(method: str, environment: str, access_token: str, path: str, body: Jso
 	)
 	data: Json = cast("Json", response.json()) if response.content else {}
 	if response.status_code >= 400 or data.get("errors"):
-		raise SquareError(f"Square {path} failed with HTTP {response.status_code}", data.get("errors"))
+		raise SquareError(
+			f"Square {path} failed with HTTP {response.status_code}", data.get("errors"), response.status_code
+		)
 	return data
 
 
@@ -259,6 +325,19 @@ def _post(environment: str, access_token: str, path: str, body: Json | None) -> 
 
 def create_payment(environment: str, access_token: str, body: Json) -> Json:
 	return cast("Json", _post(environment, access_token, "/v2/payments", body)["payment"])
+
+
+def create_customer(environment: str, access_token: str, body: Json) -> Json:
+	return cast("Json", _post(environment, access_token, "/v2/customers", body)["customer"])
+
+
+def create_card(environment: str, access_token: str, body: Json) -> Json:
+	return cast("Json", _post(environment, access_token, "/v2/cards", body)["card"])
+
+
+def disable_card(environment: str, access_token: str, card_id: str) -> Json:
+	"""DisableCard: no more charges, and no way back. Disabling twice answers the same."""
+	return cast("Json", _post(environment, access_token, f"/v2/cards/{card_id}/disable", None)["card"])
 
 
 def get_payment(environment: str, access_token: str, payment_id: str) -> Json:

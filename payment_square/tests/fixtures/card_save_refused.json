@@ -1,0 +1,44 @@
+{
+ "description": "The card to keep is refused.",
+ "exchanges": [
+  {
+   "method": "POST",
+   "path": "/v2/customers",
+   "request": {
+    "idempotency_key": "<any>",
+    "given_name": "Robin Buyer",
+    "reference_id": "permission-1",
+    "email_address": "buyer@example.com"
+   },
+   "response": {
+    "customer": {
+     "id": "CUST1",
+     "given_name": "Robin Buyer",
+     "email_address": "buyer@example.com"
+    }
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v2/cards",
+   "request": {
+    "idempotency_key": "<any>",
+    "source_id": "cnon:bad",
+    "card": {
+     "customer_id": "CUST1",
+     "reference_id": "permission-1"
+    }
+   },
+   "response": {
+    "errors": [
+     {
+      "category": "PAYMENT_METHOD_ERROR",
+      "code": "CARD_DECLINED",
+      "detail": "Declined."
+     }
+    ]
+   },
+   "status": 400
+  }
+ ]
+}

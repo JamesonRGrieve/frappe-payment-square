@@ -16,6 +16,7 @@ from payment_square import square_client
 
 if TYPE_CHECKING:
 	from erpnext.accounts.doctype.payment_request.payment_request import PaymentRequest
+	from payment_square.cards import CardCharge, CardRequest
 	from payment_square.checkout import Checkout
 	from payment_square.holds import HoldRequest
 
@@ -129,6 +130,30 @@ class SquareSettings(Document):
 		from payment_square import holds
 
 		return holds.capture(self, hold_reference, amount, currency)
+
+	# The saved card contract every Zephyrex gateway implements; see payment_square.cards.
+	def get_card_url(self, **request: Unpack[CardRequest]) -> str:
+		from payment_square import cards
+
+		return cards.start(self, **request)
+
+	def charge_card(
+		self,
+		card_reference: str,
+		amount: square_client.Amount,
+		currency: str,
+		charge_reference: str,
+		description: str = "",
+	) -> CardCharge:
+		from payment_square import cards
+
+		self.validate_transaction_currency(currency)
+		return cards.charge(self, card_reference, amount, currency, charge_reference, description)
+
+	def forget_card(self, card_reference: str) -> None:
+		from payment_square import cards
+
+		cards.forget(self, card_reference)
 
 	def refund(
 		self, payment_id: str, amount: square_client.Amount, currency: str, reason: str = ""

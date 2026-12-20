@@ -1,0 +1,25 @@
+{
+ "description": "Square refuses the token itself, which says nothing about the card.",
+ "exchanges": [
+  {
+   "method": "POST",
+   "path": "/v2/customers",
+   "request": {
+    "idempotency_key": "<any>",
+    "given_name": "Robin Buyer",
+    "reference_id": "permission-1",
+    "email_address": "buyer@example.com"
+   },
+   "response": {
+    "errors": [
+     {
+      "category": "AUTHENTICATION_ERROR",
+      "code": "UNAUTHORIZED",
+      "detail": "No."
+     }
+    ]
+   },
+   "status": 401
+  }
+ ]
+}

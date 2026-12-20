@@ -1,0 +1,36 @@
+{
+ "description": "A saved card has expired.",
+ "exchanges": [
+  {
+   "method": "POST",
+   "path": "/v2/payments",
+   "request": {
+    "source_id": "ccof:CARD1",
+    "idempotency_key": "<any>",
+    "amount_money": {
+     "amount": 4200,
+     "currency": "USD"
+    },
+    "location_id": "LTEST",
+    "reference_id": "charge-1",
+    "autocomplete": true,
+    "note": "December dues",
+    "customer_id": "CUST1",
+    "customer_details": {
+     "customer_initiated": false,
+     "seller_keyed_in": false
+    }
+   },
+   "response": {
+    "errors": [
+     {
+      "category": "PAYMENT_METHOD_ERROR",
+      "code": "CARD_EXPIRED",
+      "detail": "Declined."
+     }
+    ]
+   },
+   "status": 400
+  }
+ ]
+}
