@@ -9,7 +9,7 @@ import hashlib
 import hmac
 from collections.abc import Sequence
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any, Protocol
+from typing import Any, Protocol, TypedDict
 
 import requests
 
@@ -32,6 +32,56 @@ ZERO_DECIMAL_CURRENCIES = frozenset({"JPY", "KRW", "CLP", "ISK", "VND", "XAF", "
 
 # A decoded Square JSON object.
 type Json = dict[str, Any]
+
+
+class Money(TypedDict, total=False):
+	"""A Square money object: the amount in the smallest unit, and its currency."""
+
+	amount: int
+	currency: str
+
+
+class Card(TypedDict, total=False):
+	"""The card on a Square payment."""
+
+	card_brand: str
+
+
+class CardDetails(TypedDict, total=False):
+	"""A Square payment's card details."""
+
+	card: Card
+
+
+class Payment(TypedDict, total=False):
+	"""The parts of a Square payment this app reads (a webhook's, or a reply's)."""
+
+	id: str
+	status: str
+	reference_id: str
+	amount_money: Money
+	card_details: CardDetails
+
+
+class EventObject(TypedDict, total=False):
+	"""The ``data.object`` of a Square webhook event."""
+
+	payment: Payment
+
+
+class EventData(TypedDict, total=False):
+	"""The ``data`` of a Square webhook event."""
+
+	object: EventObject
+
+
+class WebhookEvent(TypedDict, total=False):
+	"""A Square webhook event, as far as this app reads it."""
+
+	type: str
+	data: EventData
+
+
 # An amount as ERPNext hands it over (a Currency field's float, a Decimal, or text).
 type Amount = Decimal | float | int | str
 

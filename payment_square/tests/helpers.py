@@ -7,7 +7,7 @@ import hashlib
 import hmac
 import json
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 from unittest import TestCase
 
 from werkzeug.test import EnvironBuilder
@@ -16,6 +16,7 @@ from werkzeug.wrappers import Request
 import frappe
 
 if TYPE_CHECKING:
+	from payment_square import square_client
 	from payment_square.payment_square.doctype.square_settings.square_settings import SquareSettings
 
 SIGNATURE_HEADER = "x-square-hmacsha256-signature"
@@ -50,7 +51,9 @@ def signature(key: str, url: str, raw: str) -> str:
 	return base64.b64encode(hmac.new(key.encode(), (url + raw).encode(), hashlib.sha256).digest()).decode()
 
 
-def webhook_request(test: TestCase, event: dict[str, Any], gateway: str, key: str | None = None) -> None:
+def webhook_request(
+	test: TestCase, event: square_client.WebhookEvent, gateway: str, key: str | None = None
+) -> None:
 	"""Makes the current request Square's POST of ``event`` to ``gateway``, signed with ``key`` over the webhook
 	URL its Square Settings build under this very request (as Square signs the URL it was given), or with a
 	signature that matches nothing when ``key`` is None; the request is put back afterwards."""

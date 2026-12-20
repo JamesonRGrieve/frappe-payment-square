@@ -9,7 +9,7 @@ spends a balance the store already owes, it isn't money received); the rest then
 
 import json
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, TypedDict, cast
 
 import frappe
 from frappe import _
@@ -23,6 +23,28 @@ if TYPE_CHECKING:
 	from erpnext.accounts.doctype.payment_request.payment_request import PaymentRequest
 	from payment_square.payment_square.doctype.square_settings.square_settings import SquareSettings
 
+
+class RefundLog(TypedDict):
+	"""The columns ``refund`` reads of a completed Integration Request."""
+
+	name: str
+	output: str | None
+
+
+class PaymentShare(TypedDict):
+	"""One Square payment of a charge and what it took, as the Integration Request's output lists it."""
+
+	id: str
+	amount: str
+
+
+class RefundOutput(TypedDict, total=False):
+	"""A completed Integration Request's output: every payment, or the one payment of an older charge."""
+
+	payments: list[PaymentShare]
+	payment_id: str
+
+
 PAYABLE_STATUSES = ("Requested", "Initiated", "Partially Paid")
 SUCCESS_PAGE = "payment-success"
 FAILED_PAGE = "payment-failed"
@@ -32,7 +54,7 @@ def payable_request(name: str) -> tuple[PaymentRequest, SquareSettings]:
 	"""The submitted, unpaid Payment Request ``name`` and its Square Settings, or a 404/validation error."""
 	if not frappe.db.exists("Payment Request", name):
 		raise frappe.DoesNotExistError
-	request: PaymentRequest = cast(Any, frappe.get_doc("Payment Request", name))
+	request: PaymentRequest = frappe.get_doc("Payment Request", name)
 	gateway = request.payment_gateway or ""
 	if request.docstatus != 1 or not gateway.startswith(GATEWAY_PREFIX):
 		frappe.throw(_("This payment request cannot be paid with Square."))
@@ -51,7 +73,7 @@ def book_gift_card_part(
 	outstanding = request.outstanding_amount
 	request.outstanding_amount = float(amount)
 	try:
-		entry: PaymentEntry = cast(Any, request.create_payment_entry(submit=False))
+		entry: PaymentEntry = request.create_payment_entry(submit=False)
 	finally:
 		request.outstanding_amount = outstanding
 	entry.paid_to = settings.gift_card_liability_account
@@ -127,20 +149,20 @@ def webhook(gateway: str) -> dict[str, bool]:
 		signature,
 	):
 		raise frappe.PermissionError
-	event = cast("dict[str, Any]", json.loads(raw))
+	event = cast("square_client.WebhookEvent", json.loads(raw))
 	frappe.db.set_value(
 		"Square Settings",
 		str(settings.name),
 		{"last_webhook_received": now_datetime(), "last_webhook_type": str(event.get("type") or "")},
 		update_modified=False,
 	)
-	event_data: square_client.Json = event.get("data") or {}
-	event_object: square_client.Json = event_data.get("object") or {}
-	payment: square_client.Json = event_object.get("payment") or {}
+	event_data: square_client.EventData = event.get("data") or {}
+	event_object: square_client.EventObject = event_data.get("object") or {}
+	payment: square_client.Payment = event_object.get("payment") or {}
 	if event.get("type") == "payment.updated" and payment.get("status") == "COMPLETED":
 		name = payment.get("reference_id")
 		if name and frappe.db.get_value("Payment Request", name, "status") in PAYABLE_STATUSES:
-			request: PaymentRequest = cast(Any, frappe.get_doc("Payment Request", name))
+			request: PaymentRequest = frappe.get_doc("Payment Request", name)
 			if is_whole_card_payment(payment, request):
 				settle(request)
 				frappe.db.commit()
@@ -154,11 +176,11 @@ def webhook(gateway: str) -> dict[str, bool]:
 	return {"ok": True}
 
 
-def is_whole_card_payment(payment: square_client.Json, request: PaymentRequest) -> bool:
+def is_whole_card_payment(payment: square_client.Payment, request: PaymentRequest) -> bool:
 	"""A completed card payment of the request's whole amount (not a gift card, not part of a split)."""
-	card_details: square_client.Json = payment.get("card_details") or {}
-	card: square_client.Json = card_details.get("card") or {}
-	amount_money: square_client.Json = payment.get("amount_money") or {}
+	card_details: square_client.CardDetails = payment.get("card_details") or {}
+	card: square_client.Card = card_details.get("card") or {}
+	amount_money: square_client.Money = payment.get("amount_money") or {}
 	brand = card.get("card_brand")
 	whole = square_client.to_minor_units(request.grand_total, cast("str", request.currency))
 	return brand != GIFT_CARD_BRAND and int(amount_money.get("amount") or 0) == whole
@@ -169,9 +191,9 @@ def refund(payment_request: str, reason: str = "") -> dict[str, object]:
 	"""Refund the Square payment that paid ``payment_request`` in full (Accounts Manager only). The
 	accounting reversal (a return Payment Entry) stays a deliberate manual step in ERPNext."""
 	frappe.only_for(("Accounts Manager", "System Manager"))
-	request: PaymentRequest = cast(Any, frappe.get_doc("Payment Request", payment_request))
+	request: PaymentRequest = frappe.get_doc("Payment Request", payment_request)
 	log = cast(
-		"list[dict[str, Any]]",
+		"list[RefundLog]",
 		frappe.get_all(
 			"Integration Request",
 			filters={
@@ -185,10 +207,12 @@ def refund(payment_request: str, reason: str = "") -> dict[str, object]:
 			limit=1,
 		),
 	)
-	output: dict[str, Any] = json.loads(str(log[0].get("output") or "{}")) if log else {}
+	output: RefundOutput = json.loads(str(log[0].get("output") or "{}")) if log else {}
 	# Each payment back to where it came from: a gift card part to the gift card, the card part to the card.
-	payments: list[dict[str, Any]] = output.get("payments") or (
-		[{"id": output["payment_id"], "amount": str(request.grand_total)}] if output.get("payment_id") else []
+	payments: list[PaymentShare] = output.get("payments") or (
+		[{"id": cast("str", output.get("payment_id")), "amount": str(request.grand_total)}]
+		if output.get("payment_id")
+		else []
 	)
 	if not payments:
 		frappe.throw(_("No completed Square payment found for {0}.").format(request.name))

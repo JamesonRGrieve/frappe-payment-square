@@ -7,7 +7,7 @@ Each hold is an Integration Request (service ``Square Hold``) holding what the c
 currency, payer, the document it is for, and the dotted paths to call once Square approves or refuses it."""
 
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, TypedDict, Unpack
+from typing import TYPE_CHECKING, TypedDict, Unpack, cast
 
 import frappe
 from frappe import _
@@ -51,12 +51,28 @@ def start(settings: SquareSettings, **request: Unpack[HoldRequest]) -> str:
 	return get_url(f"/square_hold?request={log.name}")
 
 
-def pending(request_name: str, user: str) -> tuple[IntegrationRequest, dict[str, Any], SquareSettings]:
+class HoldData(TypedDict):
+	"""What ``start`` stores on the Integration Request: the request as made, its amount as text, and the gateway."""
+
+	amount: str
+	currency: str
+	title: str
+	description: str
+	payer_email: str
+	reference_doctype: str
+	reference_docname: str
+	on_authorized: str
+	on_failed: str
+	return_url: str
+	gateway_settings: str
+
+
+def pending(request_name: str, user: str) -> tuple[IntegrationRequest, HoldData, SquareSettings]:
 	"""The hold request `user` may authorise now, and its gateway settings."""
 	log = frappe.get_doc("Integration Request", request_name)
 	if log.integration_request_service != SERVICE_NAME:
 		raise frappe.DoesNotExistError
-	data = frappe.parse_json(log.data)
+	data = cast("HoldData", frappe.parse_json(log.data))
 	if data.get("payer_email") != user:
 		raise frappe.PermissionError
 	return log, data, frappe.get_doc("Square Settings", data["gateway_settings"])

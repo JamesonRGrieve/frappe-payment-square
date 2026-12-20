@@ -234,14 +234,14 @@ class TestCheckout(ERPNextTestSuite):
 			api.make_payment(self.request_name, gift_card_source_id="gftc:whole")
 
 	def test_the_webhook_settles_only_a_whole_card_payment(self) -> None:
-		whole = {
+		whole: square_client.Payment = {
 			"amount_money": {"amount": 3000, "currency": "USD"},
 			"card_details": {"card": {"card_brand": "VISA"}},
 		}
 		self.assertTrue(api.is_whole_card_payment(whole, self.request))
-		gift = {**whole, "card_details": {"card": {"card_brand": "SQUARE_GIFT_CARD"}}}
+		gift: square_client.Payment = {**whole, "card_details": {"card": {"card_brand": "SQUARE_GIFT_CARD"}}}
 		self.assertFalse(api.is_whole_card_payment(gift, self.request))
-		part = {**whole, "amount_money": {"amount": 2000, "currency": "USD"}}
+		part: square_client.Payment = {**whole, "amount_money": {"amount": 2000, "currency": "USD"}}
 		self.assertFalse(api.is_whole_card_payment(part, self.request))
 
 	def test_an_unknown_request_is_not_found(self) -> None:
@@ -321,21 +321,21 @@ class TestCheckout(ERPNextTestSuite):
 		with mock.patch.object(frappe, "get_hooks", return_value=hooks):
 			self.assertEqual(self.order_hook(frappe._dict(gateway_name=GATEWAY), self.request), "SQ-ORD-9")
 
-	def webhook(self, event: dict[str, Any], signed: bool = True) -> dict[str, bool]:
+	def webhook(self, event: square_client.WebhookEvent, signed: bool = True) -> dict[str, bool]:
 		settings: SquareSettings = cast("SquareSettings", frappe.get_doc("Square Settings", GATEWAY))
 		settings.webhook_signature_key = WEBHOOK_KEY
 		settings.save()
 		helpers.webhook_request(self, event, GATEWAY, WEBHOOK_KEY if signed else None)
 		return api.webhook(GATEWAY)
 
-	def last_webhook(self) -> tuple[Any, Any]:
+	def last_webhook(self) -> tuple[object, object]:
 		return cast(
-			"tuple[Any, Any]",
+			"tuple[object, object]",
 			frappe.db.get_value("Square Settings", GATEWAY, ["last_webhook_received", "last_webhook_type"]),
 		)
 
-	def completed(self, brand: str = "VISA", amount: int = 3000) -> dict[str, Any]:
-		payment = {
+	def completed(self, brand: str = "VISA", amount: int = 3000) -> square_client.WebhookEvent:
+		payment: square_client.Payment = {
 			"id": "CPW",
 			"status": "COMPLETED",
 			"reference_id": self.request_name,
