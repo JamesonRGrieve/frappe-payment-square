@@ -46,6 +46,21 @@ The contract every Zephyrex gateway implements (`payment_square/cards.py`; App M
 
 Sandbox check before any use: save, charge, decline, expire, forget, refund, and a repeated charge reference.
 
+## Card terminals
+
+The contract every Zephyrex gateway implements on its settings (`payment_square/terminals.py`; App Map, Zephyrex SOP page
+37680): `start_terminal_payment`, `start_terminal_refund`, `check_terminal_payment`, `cancel_terminal_payment`,
+`refund_charge`. One `charge_reference` never runs twice; after `unknown`, ask again with the same one.
+
+- `till.py` is the till behind it, the same file in every gateway but for its imports and names: each request is an
+  Integration Request (service `Square Terminal`), committed before Square is asked. `public/js/till.js` is the button on
+  POS and Sales Invoices, `public/js/pos_till.js` the one on ERPNext's point of sale. Change one gateway's and change all.
+- A `Square Terminal` row with a POS Profile makes the terminal's approval mandatory at that till.
+- Square refunds Interac on the terminal and every other card through the Refunds API.
+
+UNVERIFIED until it runs on a real terminal: a payment, a decline, a cancel from the till and on the
+terminal, a payment finished while it is being cancelled, an Interac payment and refund, a lost connection.
+
 ## Rules
 
 - No Square SDK dependency: `square_client.py` holds the request shapes and the two HTTP calls (30 s timeout).
