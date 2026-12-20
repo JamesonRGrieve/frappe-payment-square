@@ -5,6 +5,7 @@ declined and the caller told either way, only the payer may authorise it, and a 
 or all of, what was authorised, or cancelled; a hold left PENDING, the hold page and its endpoint."""
 
 from typing import TYPE_CHECKING, cast
+from unittest import mock
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
@@ -99,6 +100,14 @@ class TestHolds(FrappeTestCase):
 		self.square("hold_declined")
 		result = holds.authorize(request, "cnon:declined", PAYER)
 		self.replay.assert_done()
+		self.assertFalse(result["ok"])
+		self.assertEqual([call[:2] for call in CALLS], [("failed", "bid-1")])
+		self.assertEqual(frappe.db.get_value("Integration Request", request, "status"), "Failed")
+
+	def test_an_answer_without_a_payment_fails_the_hold(self) -> None:
+		request = self.start()
+		with mock.patch.object(square_client, "create_payment", return_value={}):
+			result = holds.authorize(request, "cnon:hold", PAYER)
 		self.assertFalse(result["ok"])
 		self.assertEqual([call[:2] for call in CALLS], [("failed", "bid-1")])
 		self.assertEqual(frappe.db.get_value("Integration Request", request, "status"), "Failed")

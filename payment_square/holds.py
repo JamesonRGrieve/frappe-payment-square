@@ -80,6 +80,7 @@ def authorize(request_name: str, source_id: str, user: str) -> dict[str, object]
 		note=data.get("description") or "",
 		buyer_email=user,
 	)
+	refusal = _("Square didn't approve the hold.")
 	try:
 		payment = square_client.create_payment(
 			settings.environment, settings.get_password("access_token"), body
@@ -97,7 +98,6 @@ def authorize(request_name: str, source_id: str, user: str) -> dict[str, object]
 		square_client.cancel_payment(
 			settings.environment, settings.get_password("access_token"), payment["id"]
 		)
-		refusal = _("Square didn't approve the hold.")
 	log.db_set({"status": "Failed", "error": refusal}, update_modified=False)
 	frappe.get_attr(data["on_failed"])(data["reference_docname"], _("Your card didn't authorise the amount."))
 	return {
