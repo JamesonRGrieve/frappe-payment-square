@@ -7,10 +7,10 @@ fixture differs from what this would write."""
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import cast
 
 # A recorded request, response or exchange, as JSON.
-type Json = dict[str, Any]
+type Json = dict[str, object]
 
 OUT = Path(__file__).resolve().parents[1] / "payment_square" / "tests" / "fixtures"
 ANY = "<any>"
@@ -99,7 +99,7 @@ def complete(pid: str, amount: int, brand: str = "VISA") -> Json:
 
 def cancel(pid: str, amount: int, brand: str = "SQUARE_GIFT_CARD") -> Json:
 	voided = payment(pid, "CANCELED", amount, brand)
-	voided["card_details"]["status"] = "VOIDED"
+	cast("Json", voided["card_details"])["status"] = "VOIDED"
 	return {
 		"method": "POST",
 		"path": f"/v2/payments/{pid}/cancel",
