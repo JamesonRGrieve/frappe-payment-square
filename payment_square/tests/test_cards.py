@@ -62,6 +62,7 @@ class TestCards(FrappeTestCase):
 		url = self.settings.get_card_url(
 			title="Monthly dues",
 			description="Charged on the first of each month",
+			currency="USD",
 			payer_name="Robin Buyer",
 			payer_email="buyer@example.com",
 			reference_doctype="Payment Permission",

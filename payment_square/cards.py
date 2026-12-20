@@ -43,10 +43,11 @@ REFUSED = ("FAILED", "CANCELED")
 
 
 class CardRequest(TypedDict):
-	"""What ``get_card_url`` takes, by keyword."""
+	"""What ``get_card_url`` takes, by keyword. ``currency`` is the one the card will be charged in."""
 
 	title: str
 	description: str
+	currency: str
 	payer_name: str
 	payer_email: str
 	reference_doctype: str
@@ -90,6 +91,7 @@ class SaveResult(TypedDict):
 
 def start(settings: SquareSettings, **request: Unpack[CardRequest]) -> str:
 	"""Records the request and returns the page where the customer saves the card."""
+	settings.validate_transaction_currency(request["currency"])
 	key = frappe.generate_hash(length=32)
 	linked = frappe.db.exists("DocType", request["reference_doctype"])
 	log = create_request_log(
