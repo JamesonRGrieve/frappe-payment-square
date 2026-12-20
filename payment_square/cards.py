@@ -118,7 +118,7 @@ def pending(request_name: str, key: str) -> tuple[IntegrationRequest, CardData, 
 
 
 def attempts(log: IntegrationRequest) -> int:
-	return int(cast("dict[str, int]", frappe.parse_json(log.output or "{}")).get("attempts") or 0)
+	return int(cast("dict[str, int]", frappe.parse_json(log.output or "{}") or {}).get("attempts") or 0)
 
 
 def save(request_name: str, key: str, source_id: str) -> SaveResult:
