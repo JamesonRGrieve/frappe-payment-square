@@ -62,7 +62,7 @@ def webhook_request(
 	def install(headers: dict[str, str]) -> None:
 		frappe.local.request = Request(
 			EnvironBuilder(
-				method="POST", data=raw, headers={"Content-Type": "application/json", **headers}
+				method="POST", data=raw, headers=list({"Content-Type": "application/json", **headers}.items())
 			).get_environ()
 		)
 
