@@ -5,7 +5,7 @@ app_name = "payment_square"
 app_title = "Payment Square"
 app_publisher = "Zephyrex Technologies Limited"
 app_description = "Square payment gateway for Frappe/ERPNext Payment Requests and the webshop"
-app_email = "jameson@zephyrex.ca"
+app_email = "info@zephyrex.ca"
 app_license = "AGPL-3.0-or-later"
 app_version = _version
 

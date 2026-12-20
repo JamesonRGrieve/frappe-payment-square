@@ -2,7 +2,7 @@
 [project]
 name = "payment_square"
 authors = [
-    { name = "Zephyrex Technologies Limited", email = "jameson@zephyrex.ca" }
+    { name = "Zephyrex Technologies Limited", email = "info@zephyrex.ca" }
 ]
 description = "Square payment gateway for Frappe/ERPNext Payment Requests and the webshop"
 requires-python = ">=3.14,<3.15"
