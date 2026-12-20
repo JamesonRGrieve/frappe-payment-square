@@ -164,7 +164,7 @@ class TestTill(ERPNextTestSuite):
 		return doc.insert()
 
 	def again(self, doc: SalesInvoice) -> SalesInvoice:
-		return cast("SalesInvoice", frappe.get_doc(INVOICE, str(doc.name)))
+		return frappe.get_doc(INVOICE, str(doc.name))
 
 	def paid(self, amount: float = 50) -> SalesInvoice:
 		doc = self.draft(amount)
